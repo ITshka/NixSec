@@ -2,14 +2,19 @@
 # NixSec is a read-only Linux baseline audit by clevergod.
 
 if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4) )); then
-    printf 'NixSec requires Bash 4.4 or later.\n' >&2
+    printf 'Для NixSec нужен Bash 4.4 или новее.\n' >&2
     exit 3
 fi
 set -uo pipefail
 
+for _nixsec_loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+    if locale -a 2>/dev/null | grep -qixF "$_nixsec_loc"; then export LC_ALL="$_nixsec_loc"; break; fi
+done
+unset _nixsec_loc
+
 NIXSEC_VERSION="1.1.2"
 NIXSEC_AUTHOR="clevergod"
-LIMITED_COVERAGE_NOTE="Running without root. Checks that require elevated access may be skipped. Rerun with sudo for fuller coverage."
+LIMITED_COVERAGE_NOTE="Запуск без root. Проверки, требующие повышенных прав, могут быть пропущены. Для более полного охвата перезапустите через sudo."
 SELF_PATH="$0"
 
 DISK_WARN=75            # % used
@@ -45,7 +50,7 @@ _nixsec_sev_init() {
     local names ranks labels i
     read -r -a names   <<< "CRITICAL HIGH MEDIUM LOW INFO DIAG PAS""S"
     read -r -a ranks   <<< "0 1 2 3 4 5 6"
-    read -r -a labels  <<< "CRIT HIGH MED LOW INFO DIAG PAS""S"
+    read -r -a labels  <<< "КРИТ ВЫС СРЕД НИЗК ИНФО ДИАГ ОК"
     for i in "${!names[@]}"; do
         SEV_RANK["${names[$i]}"]=${ranks[$i]}
         SEV_LABEL["${names[$i]}"]=${labels[$i]}
@@ -117,7 +122,7 @@ skip_check() {
     local sec="$1" id="$2" why="$3"
     CHECKS_SKIP=$((CHECKS_SKIP + 1))
     SKIP_LOG+=("$sec/$id: $why")
-    printf '%b%-6s%b %b%s%b %bSKIP - %s%b\n' "${C_DIM}" "[SKIP]" "$C_RESET" \
+    printf '%b%-6s%b %b%s%b %bПРОПУСК - %s%b\n' "${C_DIM}" "[ПРОП]" "$C_RESET" \
         "$C_BOLD" "$id" "$C_RESET" "$C_DIM" "$why" "$C_RESET"
 }
 
@@ -205,7 +210,7 @@ pkg_install_hint() { # pkg_install_hint <pkg...> -> correct install command for 
         zypper)  printf 'zypper install %s' "$*" ;;
         apk)     printf 'apk add %s' "$*" ;;
         pacman)  printf 'pacman -S %s' "$*" ;;
-        *)       printf 'install %s with your package manager' "$*" ;;
+        *)       printf 'установите %s через ваш пакетный менеджер' "$*" ;;
     esac
 }
 
@@ -249,22 +254,22 @@ apt_index_status() {
     done
     if [ "$count" -eq 0 ] || [ "$oldest" -eq 0 ]; then
         if [ "$newest" -gt 0 ]; then
-            age="newest cached release file: $(((now-newest)/86400)) day(s) old"
+            age="самый свежий кэшированный release-файл: $(((now-newest)/86400)) дн. назад"
         else
-            age="no readable cached release files"
+            age="нет читаемых кэшированных release-файлов"
         fi
-        res INFO updates UPD-05 "APT security index availability unconfirmed" "$age" \
-            "Confirm that the release's security repository is enabled and refresh package indexes through the normal update workflow." ""
+        res INFO updates UPD-05 "Доступность индекса безопасности APT не подтверждена" "$age" \
+            "Убедитесь, что репозиторий безопасности релиза включён, и обновите индексы пакетов обычным способом." ""
         return
     fi
     age=$(((now-oldest)/86400))
     if [ "$expired" -gt 0 ] || [ "$age" -gt 7 ]; then
-        res LOW updates UPD-05 "APT security index is stale or past Valid-Until" \
-            "Oldest cached security release: $age day(s); expired metadata: $expired of $count" \
-            "Refresh APT indexes and confirm the security repository updates successfully." ""
+        res LOW updates UPD-05 "Индекс безопасности APT устарел или истёк Valid-Until" \
+            "Самый старый кэшированный security-релиз: $age дн.; просроченные метаданные: $expired из $count" \
+            "Обновите индексы APT и убедитесь, что репозиторий безопасности обновляется без ошибок." ""
     else
-        res DIAG updates UPD-05 "Cached APT security release metadata is present" \
-            "$count security release file(s); oldest release: $age day(s). Repository connectivity was not tested." "" ""
+        res DIAG updates UPD-05 "Кэшированные метаданные security-релиза APT на месте" \
+            "Файлов security-релиза: $count; самый старый релиз: $age дн. Связь с репозиторием не проверялась." "" ""
     fi
 }
 
@@ -317,7 +322,7 @@ sshd_init() {
     if [ ! -f /etc/ssh/sshd_config ] && ! have sshd; then return 0; fi
     if [ "$IS_ROOT" = "1" ] && have sshd; then
         SSHD_T=$(run sshd -T)
-        [ -n "$SSHD_T" ] && SSHD_SRC="sshd -T (effective config)"
+        [ -n "$SSHD_T" ] && SSHD_SRC="sshd -T (действующая конфигурация)"
     fi
 }
 
@@ -356,7 +361,7 @@ ssh_patterns() {
 
 ssh_account_visibility() {
     local policy="$1" user="$2" groups="$3" key patterns match uncertain=0
-    local phase="evaluated lists permit candidate"
+    local phase="проверенные списки допускают учётную запись"
     for key in denyusers denygroups allowusers allowgroups; do
         patterns=$(awk -v name="$key" '$1==name {$1=""; printf "%s ",$0}' <<<"$policy")
         [ -n "$(trim "$patterns")" ] || continue
@@ -368,17 +373,17 @@ ssh_account_visibility() {
         if [ "$match" = unknown ]; then
             uncertain=1
         elif [[ "$key" = deny* && "$match" = match ]] || [[ "$key" = allow* && "$match" = "no match" ]]; then
-            printf 'blocked by %s' "$key"
+            printf 'заблокирован правилом %s' "$key"
             return
         fi
     done
-    [ "$uncertain" = 0 ] || phase="qualified allow/deny rule requires review"
+    [ "$uncertain" = 0 ] || phase="уточнённое правило allow/deny требует проверки"
     printf '%s' "$phase"
 }
 
 ssh_account_inventory() {
     if [ "$IS_ROOT" != 1 ] || ! have sshd; then
-        skip_check ssh SSH-18 "need root and sshd -T -C for per-account policy"
+        skip_check ssh SSH-18 "нужны root и sshd -T -C для политики по учётным записям"
         return
     fi
     local u uid dir raw policy paths key count external restrictions entries="" contexts="" missing=0 host
@@ -410,25 +415,25 @@ ssh_account_inventory() {
         visibility=$(ssh_account_visibility "$policy" "$u" "$groups")
         root_policy=$(awk '$1=="permitrootlogin" {print $2}' <<<"$policy")
         if [ "$uid" = 0 ] && [ "$root_policy" = no ]; then
-            visibility="blocked by PermitRootLogin"
+            visibility="заблокирован PermitRootLogin"
         fi
-        entries+="$u | $visibility | $contexts local key entries=$count"
-        [ -z "$external" ] || entries+=" | external key source ($external): unknown"
+        entries+="$u | $visibility | $contexts локальных ключей=$count"
+        [ -z "$external" ] || entries+=" | внешний источник ключей ($external): неизвестно"
         [ -z "$restrictions" ] || entries+=" | $restrictions"
         entries+=$'\n'
     done < <(interactive_accounts)
     if [ -n "$entries" ]; then
-        res DIAG ssh SSH-18 "Local SSH account candidates and resolved policy" \
-            "Context: source $source → ${SSH_LOCAL:-127.0.0.1}:${SSH_PORT:-22}; failed lookups: $missing"$'\n'"${entries%$'\n'}" \
-            "Policy snapshot only. Test your actual connection context and review account state, allow/deny rules and key restrictions. Local key entries do not prove login." ""
+        res DIAG ssh SSH-18 "Локальные учётные записи для SSH и итоговая политика" \
+            "Контекст: источник $source → ${SSH_LOCAL:-127.0.0.1}:${SSH_PORT:-22}; неудачных запросов: $missing"$'\n'"${entries%$'\n'}" \
+            "Это лишь снимок политики. Проверьте реальный контекст подключения, состояние учётных записей, правила allow/deny и ограничения ключей. Наличие локальных ключей не доказывает возможность входа." ""
     else
-        skip_check ssh SSH-18 "no local account policies could be evaluated"
+        skip_check ssh SSH-18 "не удалось оценить политику ни для одной локальной учётной записи"
     fi
 }
 
 sudo_account_inventory() {
     if [ "$IS_ROOT" != 1 ] || ! have sudo; then
-        skip_check users USR-16 "need root and sudo for per-account policy"
+        skip_check users USR-16 "нужны root и sudo для политики по учётным записям"
         return
     fi
     local u _ policy status permissions entries="" errors=0 broad=""
@@ -448,17 +453,17 @@ sudo_account_inventory() {
         fi
     done </etc/passwd
     if [ -n "$broad" ]; then
-        res HIGH users USR-18 "Effective sudo grants passwordless access to high-impact commands without argument limits" \
-            "${broad%$'\n'}" "Limit the command arguments or remove the grant. Verify the revised policy with sudo -l -U and visudo." ""
+        res HIGH users USR-18 "Действующие права sudo дают беспарольный доступ к опасным командам без ограничения аргументов" \
+            "${broad%$'\n'}" "Ограничьте аргументы команд или уберите разрешение. Проверьте новую политику через sudo -l -U и visudo." ""
     fi
     if [ -n "$entries" ]; then
-        res DIAG users USR-16 "Effective sudo permissions for local accounts" \
-            "Policy lookup failures: $errors"$'\n'"${entries%$'\n'}" \
-            "Review run-as identities, unrestricted commands, NOPASSWD, and broad command arguments. Directory-backed accounts may require a separate inventory." ""
+        res DIAG users USR-16 "Действующие права sudo локальных учётных записей" \
+            "Ошибок запроса политики: $errors"$'\n'"${entries%$'\n'}" \
+            "Проверьте, от чьего имени разрешён запуск, неограниченные команды, NOPASSWD и широкие аргументы команд. Учётные записи из каталога (LDAP/AD) могут потребовать отдельной инвентаризации." ""
     elif [ "$errors" -gt 0 ]; then
-        skip_check users USR-16 "sudo policy lookups did not produce a complete inventory"
+        skip_check users USR-16 "запросы политики sudo не дали полного списка"
     else
-        res DIAG users USR-16 "No effective sudo grants listed for local accounts" "" "" ""
+        res DIAG users USR-16 "У локальных учётных записей нет действующих прав sudo" "" "" ""
     fi
 }
 
@@ -466,18 +471,18 @@ shadow_account_states() {
     local states
     states=$(awk -F: '
         NR==FNR {
-            if ($2=="") state[$1]="empty";
-            else if ($2~/^[!*]/) state[$1]="locked password";
-            else state[$1]="password entry set";
-            if ($8~/^[0-9]+$/ && $8<=int(systime()/86400)) state[$1]=state[$1] ", account expiry reached";
+            if ($2=="") state[$1]="пустой";
+            else if ($2~/^[!*]/) state[$1]="пароль заблокирован";
+            else state[$1]="пароль задан";
+            if ($8~/^[0-9]+$/ && $8<=int(systime()/86400)) state[$1]=state[$1] ", срок действия учётной записи истёк";
             next
         }
         $3==0 || ($7!="" && $7!~/(^|\/)(nologin|false|sync|shutdown|halt)$/) {
-            print $1 " | " (($1 in state) ? state[$1] : "no local shadow entry")
+            print $1 " | " (($1 in state) ? state[$1] : "нет записи в shadow")
         }
     ' /etc/shadow /etc/passwd)
-    res DIAG users USR-17 "Password state of local interactive accounts" "$states" \
-        "A locked password can be intentional for key-only access. Review account expiry and other authentication methods separately." ""
+    res DIAG users USR-17 "Состояние паролей локальных интерактивных учётных записей" "$states" \
+        "Заблокированный пароль может быть намеренным при входе только по ключу. Срок действия учётной записи и другие способы аутентификации проверьте отдельно." ""
 }
 
 # LISTEN_ROWS: "proto addr port bindclass"
@@ -526,7 +531,7 @@ collect_sockets() {
             LISTEN_ROWS="$LISTEN_ROWS
 $proto $addr $port $cls"
             owners=$(grep -oE '"[^"]+"' <<<"${owners:-}" | tr -d '"' | sort -u | paste -sd ',' -)
-            LISTENER_DETAILS+="$proto"$'\t'"$endpoint"$'\t'"$cls"$'\t'"${owners:-unknown}"$'\n'
+            LISTENER_DETAILS+="$proto"$'\t'"$endpoint"$'\t'"$cls"$'\t'"${owners:-неизвестно}"$'\n'
         done <<< "$out"
     done
     LISTEN_ROWS=$(printf '%s\n' "$LISTEN_ROWS" | sed '/^\s*$/d' | sort -u)
@@ -588,18 +593,18 @@ json_escape() {
 
 check_system() {
     section_on system || return 0
-    hdr "SYSTEM"
-    res DIAG system SYS-00 "Host fingerprint" \
-        "$OS_NAME | kernel $KERNEL | pkg=$PKG | virt=$VIRT | uid=$(id -u)" \
+    hdr "СИСТЕМА"
+    res DIAG system SYS-00 "Сведения о хосте" \
+        "$OS_NAME | ядро $KERNEL | pkg=$PKG | virt=$VIRT | uid=$(id -u)" \
         "" "$(run uname -a)"
 
     # reboot required
     if [ -f /var/run/reboot-required ]; then
-        res DIAG system SYS-01 "Reboot pending" \
+        res DIAG system SYS-01 "Требуется перезагрузка" \
             "$(run cat /var/run/reboot-required | head -2 | tr '\n' ' ')" \
             "" ""
     else
-        res PASS system SYS-01 "No reboot pending" "" "" ""
+        res PASS system SYS-01 "Перезагрузка не требуется" "" "" ""
     fi
 
     # Kernel build date is inventory. Patch status depends on the vendor package.
@@ -607,27 +612,27 @@ check_system() {
     age=$(kernel_age_days)
     bd=$(kernel_build_date)
     if [ "$IS_CONTAINER" = 1 ]; then
-        res INFO system SYS-02 "Running kernel is managed by the container host" \
-            "${KERNEL}; build date: ${bd:-unknown}" \
-            "Check the running and installed kernel packages on the host or ask the hosting provider." ""
+        res INFO system SYS-02 "Ядром управляет хост контейнера" \
+            "${KERNEL}; дата сборки: ${bd:-неизвестно}" \
+            "Проверьте работающее и установленное ядро на хосте или уточните у хостинг-провайдера." ""
     elif [ -n "$age" ]; then
-        res DIAG system SYS-02 "Kernel build date" "$bd ($age days ago)" \
-            "Check the running and installed kernel versions against your distribution's security advisories." ""
+        res DIAG system SYS-02 "Дата сборки ядра" "$bd ($age дн. назад)" \
+            "Сверьте работающую и установленную версии ядра с бюллетенями безопасности вашего дистрибутива." ""
     else
-        skip_check system SYS-02 "kernel build date not parseable"
+        skip_check system SYS-02 "не удалось разобрать дату сборки ядра"
     fi
 
     # uptime
     local up; up=$(run uptime -p)
-    res DIAG system SYS-03 "Uptime" "$up (since $(run uptime -s))" "" ""
+    res DIAG system SYS-03 "Время работы" "$up (с $(run uptime -s))" "" ""
 
     # resources - capacity, not security: reported as diagnostics, never scored
     local disk_pct disk_used disk_total
     disk_pct=$(df -P / | awk 'NR==2{print int($5)}')
     disk_used=$(df -hP / | awk 'NR==2{print $3}'); disk_total=$(df -hP / | awk 'NR==2{print $2}')
     if [ -n "$disk_pct" ]; then
-        res DIAG system SYS-04 "Disk /" "${disk_pct}% (${disk_used}/${disk_total})" \
-            "$([ "$disk_pct" -ge "$DISK_FAIL" ] && echo 'Full root filesystem breaks logging, installs and TLS renewal.' )" ""
+        res DIAG system SYS-04 "Диск /" "${disk_pct}% (${disk_used}/${disk_total})" \
+            "$([ "$disk_pct" -ge "$DISK_FAIL" ] && echo 'Заполненный корневой раздел ломает журналирование, установку пакетов и продление TLS.' )" ""
     fi
 
     local mem_pct mem_used mem_total
@@ -635,62 +640,62 @@ check_system() {
     mem_total=$(awk '/^MemTotal:/{printf "%.0fGi", $2/1048576}' /proc/meminfo 2>/dev/null)
     mem_used=$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{if(t>0) printf "%.0fGi",(t-a)/1048576}' /proc/meminfo 2>/dev/null)
     if [ -n "$mem_pct" ]; then
-        res DIAG system SYS-05 "Memory" "${mem_pct}% (${mem_used}/${mem_total})" "" ""
+        res DIAG system SYS-05 "Память" "${mem_pct}% (${mem_used}/${mem_total})" "" ""
     fi
 
     cores=$(nproc 2>/dev/null || echo 1)
     load1=$(awk '{print $1}' /proc/loadavg 2>/dev/null)
     if [ -n "$load1" ]; then
-        res DIAG system SYS-06 "Load" "${load1} · ${cores} cores" "" ""
+        res DIAG system SYS-06 "Нагрузка" "${load1} · ядер: ${cores}" "" ""
     fi
 
     local np; np=$(ps -e --no-headers 2>/dev/null | wc -l)
-    res DIAG system SYS-07 "Processes" "$np running" "" ""
+    res DIAG system SYS-07 "Процессы" "запущено: $np" "" ""
 
     # time sync
     local synced
     synced=$(run timedatectl show -p NTPSynchronized --value)
     [ -z "$synced" ] && synced=$(run timedatectl show -p SystemClockNTPSynchronized --value)
     if [ -n "$synced" ] && [ "$synced" = "yes" ]; then
-        res PASS system SYS-08 "Clock synchronised" "" "" ""
+        res PASS system SYS-08 "Часы синхронизированы" "" "" ""
     elif pkg_installed chronyd || pkg_installed ntpd || pkg_installed systemd-timesyncd; then
-        res MEDIUM system SYS-08 "Clock not synchronised" "NTP client installed but not synced" \
-            "Skewed clocks break TLS validation, Kerberos and log correlation. Check the NTP client." ""
+        res MEDIUM system SYS-08 "Часы не синхронизированы" "NTP-клиент установлен, но не синхронизирован" \
+            "Сбитые часы ломают проверку TLS, Kerberos и сопоставление журналов. Проверьте NTP-клиент." ""
     else
-        res MEDIUM system SYS-08 "No time synchronisation" "No NTP client detected" \
-            "$(pkg_install_hint systemd-timesyncd chrony) and enable one of them." ""
+        res MEDIUM system SYS-08 "Нет синхронизации времени" "NTP-клиент не найден" \
+            "$(pkg_install_hint systemd-timesyncd chrony) и включите один из них." ""
     fi
 
     # swap
     local swap; swap=$(awk '/^SwapTotal:/{print $2}' /proc/meminfo 2>/dev/null)
     if [ "${swap:-0}" = "0" ]; then
-        res DIAG system SYS-09 "No swap configured" "A memory spike kills processes instead of swapping." \
-            "Consider a swap file or zram for a small VPS." ""
+        res DIAG system SYS-09 "Swap не настроен" "При всплеске потребления памяти процессы будут убиты, а не вытеснены в swap." \
+            "Для небольшого VPS стоит добавить swap-файл или zram." ""
     fi
 }
 
 
 check_updates() {
     section_on updates || return 0
-    hdr "UPDATES"
+    hdr "ОБНОВЛЕНИЯ"
     if ! pkg_manager_running; then
-        skip_check updates UPD-00 "package manager is busy"
+        skip_check updates UPD-00 "пакетный менеджер занят"
         return 0
     fi
     count_updates
     [ "$PKG" != apt ] || apt_index_status
     if [ "$UPD_METHOD" = "n/a" ]; then
-        skip_check updates UPD-01 "no supported package manager found"
+        skip_check updates UPD-01 "поддерживаемый пакетный менеджер не найден"
         return 0
     fi
-    note "method: $UPD_METHOD"
+    note "метод: $UPD_METHOD"
     if [ "$UPD_SECURITY" -gt 0 ]; then
-        res CRITICAL updates UPD-01 "$UPD_SECURITY security update(s) not installed" \
-            "Total upgradable: $UPD_TOTAL ($UPD_METHOD)" \
-            "Review the distribution's security updates, plan installation and verify whether services or the host need restarting." ""
+        res CRITICAL updates UPD-01 "Не установлено обновлений безопасности: $UPD_SECURITY" \
+            "Всего доступно обновлений: $UPD_TOTAL ($UPD_METHOD)" \
+            "Изучите обновления безопасности дистрибутива, запланируйте установку и проверьте, нужен ли перезапуск служб или хоста." ""
     else
-        res DIAG updates UPD-01 "$UPD_TOTAL package(s) upgradable in package-manager data" \
-            "Method: $UPD_METHOD; security candidates detected: $UPD_SECURITY. Use vendor advisories to evaluate CVEs." "" ""
+        res DIAG updates UPD-01 "Пакетов с доступным обновлением (по данным пакетного менеджера): $UPD_TOTAL" \
+            "Метод: $UPD_METHOD; найдено кандидатов на обновление безопасности: $UPD_SECURITY. Для оценки CVE используйте бюллетени вендора." "" ""
     fi
 
     # unattended upgrades
@@ -707,25 +712,25 @@ check_updates() {
        systemctl is-enabled --quiet dnf-automatic.timer 2>/dev/null; then auto=1; fi
 
     if [ "$auto" = "1" ]; then
-        res PASS updates UPD-02 "Automatic security updates enabled" "" "" ""
+        res PASS updates UPD-02 "Автоматические обновления безопасности включены" "" "" ""
     else
         local hint="apt install unattended-upgrades && dpkg-reconfigure -plow unattended-upgrades"
         [ "$PKG" = "dnf" ] && hint="dnf install dnf-automatic && systemctl enable --now dnf-automatic.timer"
         [ "$PKG" = "apk" ] && hint="apk add unattended-upgrade && rc-update add unattended-upgrade"
-        res MEDIUM updates UPD-02 "No automatic security updates" \
-            "unattended-upgrades (Debian/Ubuntu) or dnf-automatic (RHEL family) not active" "$hint" ""
+        res MEDIUM updates UPD-02 "Нет автоматических обновлений безопасности" \
+            "unattended-upgrades (Debian/Ubuntu) или dnf-automatic (семейство RHEL) не активны" "$hint" ""
     fi
 
     # Use the documented batch records and list-only mode.
     if [ "$IS_ROOT" != 1 ]; then
-        skip_check updates UPD-03 "need root to inspect services owned by other users"
+        skip_check updates UPD-03 "нужен root, чтобы проверить службы других пользователей"
     elif have needrestart; then
         local nr_out nr_rc nr_units nr
         nr_out=$(needrestart -b -r l 2>&1); nr_rc=$?
         if [ "$nr_rc" -ne 0 ]; then
-            skip_check updates UPD-03 "needrestart exited $nr_rc, result unknown"
+            skip_check updates UPD-03 "needrestart завершился с кодом $nr_rc, результат неизвестен"
         elif ! grep -q '^NEEDRESTART-VER:[[:space:]]*[^[:space:]]' <<<"$nr_out"; then
-            skip_check updates UPD-03 "needrestart returned no recognised batch output"
+            skip_check updates UPD-03 "needrestart не вернул распознаваемого пакетного вывода"
         else
             nr_units=$(awk '/^NEEDRESTART-SVC:/ {
                 sub(/^NEEDRESTART-SVC:[[:space:]]*/, "")
@@ -733,25 +738,25 @@ check_updates() {
             }' <<<"$nr_out")
             if [ -n "$nr_units" ]; then
                 nr=$(awk 'END {print NR}' <<<"$nr_units")
-                res LOW updates UPD-03 "$nr service(s) flagged for restart by needrestart" \
+                res LOW updates UPD-03 "needrestart отметил служб для перезапуска: $nr" \
                     "$nr_units" \
-                    "Review the listed services and schedule a restart. Verify service health and rerun the audit." ""
+                    "Проверьте перечисленные службы и запланируйте перезапуск. Убедитесь, что службы работают, и повторите аудит." ""
             else
-                res PASS updates UPD-03 "needrestart flagged no services for restart" "" "" ""
+                res PASS updates UPD-03 "needrestart не отметил служб для перезапуска" "" "" ""
             fi
         fi
     else
-        skip_check updates UPD-03 "needrestart not installed"
+        skip_check updates UPD-03 "needrestart не установлен"
     fi
 
     # ESM / LTS support
     if [ "$OS_ID" = "ubuntu" ] && have pro; then
         local esm; esm=$(run pro status --format json)
         if printf '%s' "$esm" | grep -q '"esm-infra": "enabled"'; then
-            res PASS updates UPD-04 "Ubuntu Pro / ESM infra enabled" "" "" ""
+            res PASS updates UPD-04 "Ubuntu Pro / ESM infra включён" "" "" ""
         else
-            res LOW updates UPD-04 "Ubuntu Pro (ESM) not attached" "ESM gives security fixes past the 5-year Ubuntu window." \
-                "Free for up to 5 machines: pro attach <token>" ""
+            res LOW updates UPD-04 "Ubuntu Pro (ESM) не подключён" "ESM даёт исправления безопасности после 5-летнего срока поддержки Ubuntu." \
+                "Бесплатно до 5 машин: pro attach <token>" ""
         fi
     fi
 }
@@ -760,26 +765,26 @@ check_ssh() {
     section_on ssh || return 0
     hdr "SSH"
     if [ ! -f /etc/ssh/sshd_config ] && ! have sshd; then
-        skip_check ssh SSH-00 "sshd not installed"
+        skip_check ssh SSH-00 "sshd не установлен"
         return 0
     fi
     if [ -z "$SSHD_T" ]; then
-        skip_check ssh SSH-00 "effective sshd policy unavailable; rerun as root and validate with sshd -t"
+        skip_check ssh SSH-00 "действующая политика sshd недоступна; перезапустите от root и проверьте конфигурацию через sshd -t"
         return
     fi
-    note "source: $SSHD_SRC"
+    note "источник: $SSHD_SRC"
     ssh_account_inventory
 
     local v
     # root login
     v=$(sshd_val PermitRootLogin); v=${v:-prohibit-password}
     case "$v" in
-        no|deny) res PASS ssh SSH-01 "PermitRootLogin disabled" "value: $v" "" "" ;;
+        no|deny) res PASS ssh SSH-01 "PermitRootLogin отключён" "значение: $v" "" "" ;;
         prohibit-password|without-password|forced-commands-only)
-            res LOW ssh SSH-01 "PermitRootLogin allows key-based root login" "value: $v" \
-                "Prefer a named user + sudo: it keeps an audit trail and gives one killable account. Set: PermitRootLogin no" "" ;;
-        *)  res HIGH ssh SSH-01 "PermitRootLogin yes" "value: $v - root is a valid login target for brute force" \
-            "Set: PermitRootLogin no" "" ;;
+            res LOW ssh SSH-01 "PermitRootLogin разрешает вход root по ключу" "значение: $v" \
+                "Лучше именной пользователь + sudo: остаётся след в журнале, а учётную запись можно отключить отдельно. Установите: PermitRootLogin no" "" ;;
+        *)  res HIGH ssh SSH-01 "PermitRootLogin yes" "значение: $v - root доступен как цель для перебора паролей" \
+            "Установите: PermitRootLogin no" "" ;;
     esac
 
     # Methods must be evaluated together. Keyboard-interactive may be password-backed or MFA.
@@ -789,102 +794,102 @@ check_ssh() {
     [ -n "$kbd" ] || kbd=$(sshd_val ChallengeResponseAuthentication)
     pubkey=$(sshd_val PubkeyAuthentication)
     auth_methods=$(sshd_val AuthenticationMethods)
-    local auth_detail="PasswordAuthentication=${v:-unknown}; KbdInteractiveAuthentication=${kbd:-unknown}; PubkeyAuthentication=${pubkey:-unknown}; AuthenticationMethods=${auth_methods:-unknown}"
+    local auth_detail="PasswordAuthentication=${v:-неизвестно}; KbdInteractiveAuthentication=${kbd:-неизвестно}; PubkeyAuthentication=${pubkey:-неизвестно}; AuthenticationMethods=${auth_methods:-неизвестно}"
     if [ "$v" = yes ] && [[ "$auth_methods" == any || " $auth_methods " == *" password "* ]]; then
-        res HIGH ssh SSH-02 "SSH permits password-only authentication in global policy" "$auth_detail" \
-            "Confirm a working key login, then disable password-only access or require a deliberate MFA policy." ""
+        res HIGH ssh SSH-02 "Глобальная политика SSH разрешает вход только по паролю" "$auth_detail" \
+            "Убедитесь, что вход по ключу работает, затем отключите вход только по паролю или введите осознанную политику MFA." ""
     elif [ "$v" = no ] && [ "$kbd" = no ] && [ "$pubkey" = yes ]; then
         passauth_no=1
-        res PASS ssh SSH-02 "SSH password and keyboard-interactive disabled in global policy" "$auth_detail" "" ""
+        res PASS ssh SSH-02 "Пароль и keyboard-interactive отключены в глобальной политике SSH" "$auth_detail" "" ""
     elif [ "$kbd" = yes ] || [ "$v" = yes ]; then
-        res INFO ssh SSH-02 "SSH authentication policy requires contextual review" "$auth_detail" \
-            "Verify PAM/MFA behavior and whether Match blocks allow a weaker login method from any intended source." ""
+        res INFO ssh SSH-02 "Политика аутентификации SSH требует проверки в контексте" "$auth_detail" \
+            "Проверьте поведение PAM/MFA и не разрешают ли блоки Match более слабый способ входа с каких-либо адресов." ""
     else
-        skip_check ssh SSH-02 "could not determine an effective authentication policy"
+        skip_check ssh SSH-02 "не удалось определить действующую политику аутентификации"
     fi
 
     # empty passwords
     v=$(sshd_val PermitEmptyPasswords); v=${v:-no}
     if is_true "$v"; then
-        res CRITICAL ssh SSH-03 "PermitEmptyPasswords enabled" "value: $v" "Set: PermitEmptyPasswords no" ""
+        res CRITICAL ssh SSH-03 "PermitEmptyPasswords включён" "значение: $v" "Установите: PermitEmptyPasswords no" ""
     else
-        res PASS ssh SSH-03 "Empty passwords not permitted" "" "" ""
+        res PASS ssh SSH-03 "Пустые пароли запрещены" "" "" ""
     fi
 
     # port
     local ports; ports=$(sshd_val_all Port | tr '\n' ' '); ports=${ports:-22}
     if printf '%s' " $ports" | grep -q ' 22 '; then
-        res INFO ssh SSH-04 "SSH listening on default port 22" "ports: $ports" \
-            "Inventory note, not a weakness. A non-standard port removes opportunistic scanner noise from your logs but is not a control." ""
+        res INFO ssh SSH-04 "SSH слушает стандартный порт 22" "порты: $ports" \
+            "Это справка, а не уязвимость. Нестандартный порт убирает из журналов шум от массовых сканеров, но мерой защиты не является." ""
     else
-        res PASS ssh SSH-04 "SSH on non-default port(s)" "ports: $ports" "" ""
+        res PASS ssh SSH-04 "SSH на нестандартном порту" "порты: $ports" "" ""
     fi
 
     # max auth tries
     v=$(sshd_val MaxAuthTries); v=${v:-6}
     if [ "$v" -gt "$MAX_AUTH_TRIES" ] 2>/dev/null; then
-        res LOW ssh SSH-05 "MaxAuthTries is $v" "recommended <= $MAX_AUTH_TRIES" "Set: MaxAuthTries $MAX_AUTH_TRIES" ""
+        res LOW ssh SSH-05 "MaxAuthTries = $v" "рекомендуется <= $MAX_AUTH_TRIES" "Установите: MaxAuthTries $MAX_AUTH_TRIES" ""
     else
-        res PASS ssh SSH-05 "MaxAuthTries ok ($v)" "" "" ""
+        res PASS ssh SSH-05 "MaxAuthTries в норме ($v)" "" "" ""
     fi
 
     # login grace time
     v=$(sshd_val LoginGraceTime); v=${v:-120}
     if [ "$v" -gt 60 ] 2>/dev/null; then
-        res LOW ssh SSH-06 "LoginGraceTime ${v}s" "Unauthenticated sessions are held open a long time." "Set: LoginGraceTime 30" ""
+        res LOW ssh SSH-06 "LoginGraceTime ${v} с" "Неаутентифицированные сессии слишком долго остаются открытыми." "Установите: LoginGraceTime 30" ""
     else
-        res PASS ssh SSH-06 "LoginGraceTime ok (${v}s)" "" "" ""
+        res PASS ssh SSH-06 "LoginGraceTime в норме (${v} с)" "" "" ""
     fi
 
     # PAM
     v=$(sshd_val UsePAM); v=${v:-yes}
     if is_true "$v"; then
-        res PASS ssh SSH-07 "UsePAM enabled" "" "" ""
+        res PASS ssh SSH-07 "UsePAM включён" "" "" ""
     else
-        res HIGH ssh SSH-07 "UsePAM disabled" "Bypasses account lockout, 2FA and session limits." "Set: UsePAM yes" ""
+        res HIGH ssh SSH-07 "UsePAM отключён" "В обход блокировки учётных записей, 2FA и лимитов сессий." "Установите: UsePAM yes" ""
     fi
 
     # forwarding / extras
     v=$(sshd_val X11Forwarding); v=${v:-no}
     if is_true "$v"; then
-        res LOW ssh SSH-08 "X11Forwarding enabled" "Rarely needed on a server; adds an attack surface." "Set: X11Forwarding no" ""
+        res LOW ssh SSH-08 "X11Forwarding включён" "На сервере нужен редко; расширяет поверхность атаки." "Установите: X11Forwarding no" ""
     else
-        res PASS ssh SSH-08 "X11Forwarding disabled" "" "" ""
+        res PASS ssh SSH-08 "X11Forwarding отключён" "" "" ""
     fi
 
     v=$(sshd_val GatewayPorts); v=${v:-no}
     if is_true "$v"; then
-        res HIGH ssh SSH-09 "GatewayPorts enabled" "Remote clients can bind forwarded ports on all interfaces - internal network exposure." "Set: GatewayPorts no" ""
+        res HIGH ssh SSH-09 "GatewayPorts включён" "Удалённые клиенты могут открывать проброшенные порты на всех интерфейсах - это открывает внутреннюю сеть." "Установите: GatewayPorts no" ""
     else
-        res PASS ssh SSH-09 "GatewayPorts disabled" "" "" ""
+        res PASS ssh SSH-09 "GatewayPorts отключён" "" "" ""
     fi
 
     v=$(sshd_val AllowAgentForwarding); v=${v:-yes}
     if is_true "$v"; then
-        res LOW ssh SSH-10 "Agent forwarding allowed" "A root on the remote host can use your forwarded agent to reach other machines." "Set: AllowAgentForwarding no unless you need it" ""
+        res LOW ssh SSH-10 "Проброс SSH-агента разрешён" "Root на удалённом хосте может через ваш проброшенный агент попасть на другие машины." "Установите: AllowAgentForwarding no, если проброс не нужен" ""
     fi
 
     v=$(sshd_val AllowTcpForwarding); v=${v:-yes}
     if is_true "$v"; then
-        res INFO ssh SSH-11 "TCP forwarding allowed" "Turn off if you never use SSH tunnels/SOCKS proxy." "Set: AllowTcpForwarding no" ""
+        res INFO ssh SSH-11 "Проброс TCP разрешён" "Отключите, если не используете SSH-туннели/SOCKS-прокси." "Установите: AllowTcpForwarding no" ""
     fi
 
     v=$(sshd_val ClientAliveInterval); v=${v:-0}
     if [ "$v" = "0" ]; then
-        res LOW ssh SSH-12 "No SSH client keepalive (ClientAliveInterval 0)" \
-            "Without a keepalive probe an unresponsive client keeps its session and slot open." \
-            "Set: ClientAliveInterval 300 and ClientAliveCountMax 2 - this detects dead peers, it does not idle-time-out an active session." ""
+        res LOW ssh SSH-12 "Нет keepalive для SSH-клиентов (ClientAliveInterval 0)" \
+            "Без keepalive-проверки зависший клиент продолжает занимать сессию и слот." \
+            "Установите: ClientAliveInterval 300 и ClientAliveCountMax 2 - это выявляет мёртвые соединения, но не разрывает активную сессию по простою." ""
     else
-        res PASS ssh SSH-12 "SSH client keepalive configured (${v}s)" "" "" ""
+        res PASS ssh SSH-12 "Keepalive SSH-клиентов настроен (${v} с)" "" "" ""
     fi
 
     # access restriction
     local allow; allow=$(sshd_val_all AllowUsers; sshd_val_all AllowGroups; sshd_val_all DenyUsers; sshd_val_all DenyGroups)
     if [ -z "$(trim "$allow")" ]; then
-        res LOW ssh SSH-13 "No AllowUsers/AllowGroups restriction" "Any valid local account can attempt SSH login." \
-            "Restrict explicitly: AllowGroups sshusers" ""
+        res LOW ssh SSH-13 "Нет ограничения AllowUsers/AllowGroups" "Любая действующая локальная учётная запись может пытаться войти по SSH." \
+            "Ограничьте явно: AllowGroups sshusers" ""
     else
-        res PASS ssh SSH-13 "User/group access restriction present" "$(printf '%s' "$allow" | tr '\n' ' ' | sed 's/  */ /g')" "" ""
+        res PASS ssh SSH-13 "Ограничение доступа по пользователям/группам задано" "$(printf '%s' "$allow" | tr '\n' ' ' | sed 's/  */ /g')" "" ""
     fi
 
     # crypto strength: broken vs merely legacy
@@ -904,21 +909,21 @@ check_ssh() {
         case "$alg" in group1-*|*group-exchange-sha1) weak="$weak kex:$alg" ;; esac
     done
     if [ -n "$weak" ]; then
-        res HIGH ssh SSH-14 "Broken SSH algorithms offered" "$(trim "$weak")" \
-            "Remove CBC/3DES/arcfour/MD5/96-bit-MAC algorithms from Ciphers, MACs and KexAlgorithms." ""
+        res HIGH ssh SSH-14 "Предлагаются взломанные алгоритмы SSH" "$(trim "$weak")" \
+            "Уберите алгоритмы CBC/3DES/arcfour/MD5/96-битные MAC из Ciphers, MACs и KexAlgorithms." ""
     elif [ -n "$legacy" ]; then
-        res MEDIUM ssh SSH-14 "Legacy (but not broken) SSH algorithms offered" "$(trim "$legacy")" \
-            "Prefer ETM and SHA-2 MACs: hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com." ""
+        res MEDIUM ssh SSH-14 "Предлагаются устаревшие (но не взломанные) алгоритмы SSH" "$(trim "$legacy")" \
+            "Предпочтительны MAC с ETM и SHA-2: hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com." ""
     else
-        res PASS ssh SSH-14 "SSH crypto is modern" "ciphers: $(sshd_val Ciphers | cut -c1-60)..." "" ""
+        res PASS ssh SSH-14 "Криптография SSH современная" "шифры: $(sshd_val Ciphers | cut -c1-60)..." "" ""
     fi
 
     # config + host key permissions
     local perm; perm=$(file_perm /etc/ssh/sshd_config)
     if [ -n "$perm" ] && [ "${perm: -1}" != "4" ] && [ "${perm: -1}" != "0" ]; then
-        res MEDIUM ssh SSH-15 "sshd_config permissions $perm" "owner $(file_owner /etc/ssh/sshd_config)" "chmod 600 /etc/ssh/sshd_config" ""
+        res MEDIUM ssh SSH-15 "Права sshd_config: $perm" "владелец $(file_owner /etc/ssh/sshd_config)" "chmod 600 /etc/ssh/sshd_config" ""
     else
-        res PASS ssh SSH-15 "sshd_config permissions ok ($perm)" "" "" ""
+        res PASS ssh SSH-15 "Права sshd_config в норме ($perm)" "" "" ""
     fi
 
     local hk badkeys=""
@@ -928,25 +933,25 @@ check_ssh() {
         case "$perm" in 600|400|0) : ;; *) badkeys="$badkeys $hk($perm)" ;; esac
     done
     if [ -n "$badkeys" ]; then
-        res HIGH ssh SSH-16 "SSH host private key(s) readable by others" "$(trim "$badkeys")" \
-            "chmod 600 on all /etc/ssh/ssh_host_*_key" ""
+        res HIGH ssh SSH-16 "Закрытые ключи хоста SSH читаемы посторонними" "$(trim "$badkeys")" \
+            "chmod 600 для всех /etc/ssh/ssh_host_*_key" ""
     elif ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1; then
-        res PASS ssh SSH-16 "SSH host keys have correct permissions" "" "" ""
+        res PASS ssh SSH-16 "Права на ключи хоста SSH корректны" "" "" ""
     fi
 
     # banner
     v=$(sshd_val Banner); v=${v:-none}
     if [ "$v" = "none" ] || [ -z "$v" ]; then
-        res INFO ssh SSH-17 "No SSH legal banner" "Optional: a warning banner is required by some standards (ISO 27001, GDPR)." \
-            "Set: Banner /etc/issue.net" ""
+        res INFO ssh SSH-17 "Нет предупреждающего баннера SSH" "Необязательно: предупреждающий баннер требуют некоторые стандарты (ISO 27001, GDPR)." \
+            "Установите: Banner /etc/issue.net" ""
     else
-        res PASS ssh SSH-17 "SSH banner configured ($v)" "" "" ""
+        res PASS ssh SSH-17 "Баннер SSH настроен ($v)" "" "" ""
     fi
 }
 
 check_firewall() {
     section_on firewall || return 0
-    hdr "FIREWALL"
+    hdr "МЕЖСЕТЕВОЙ ЭКРАН"
     local backend="" frontend="" state="" policy="" rules=""
 
     # ---- effective policy and rule count come from the kernel, not the frontend
@@ -968,7 +973,7 @@ check_firewall() {
             rules=$(run iptables -S | grep -c '^-A')
         fi
     fi
-    [ -n "$policy" ] && state="input policy: $policy"
+    [ -n "$policy" ] && state="политика input: $policy"
 
     # ---- which frontend manages it
     if have ufw && ufw status 2>/dev/null | grep -qw "Status: active"; then
@@ -979,37 +984,37 @@ check_firewall() {
         fi
     elif have firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
         frontend="firewalld"
-        policy="default zone $(run firewall-cmd --get-default-zone)"
+        policy="зона по умолчанию $(run firewall-cmd --get-default-zone)"
     else
         case "$backend" in
             nftables) frontend="nftables" ;;
             iptables) frontend="iptables" ;;
         esac
     fi
-    state="$state | frontend: ${frontend:-none} | rules: ${rules:-0}"
-    note "backend: ${backend:-none} | $state"
+    state="$state | фронтенд: ${frontend:-нет} | правил: ${rules:-0}"
+    note "бэкенд: ${backend:-нет} | $state"
 
     # ---- Proxmox: pve-firewall is a layer above nftables, driven by the GUI config
     if have systemctl && systemctl is-active --quiet pve-firewall 2>/dev/null; then
         if [ -z "$backend" ] || [ "${rules:-0}" -eq 0 ]; then
-            res MEDIUM firewall FW-00 "pve-firewall is running but loaded no ruleset" \
-                "The service is active, yet the kernel has no input rules - the Datacenter/Node firewall is switched off in the GUI." \
-                "Enable the firewall in Datacenter > Firewall and set the input policy to drop, or stop the service to avoid a false sense of protection." ""
+            res MEDIUM firewall FW-00 "pve-firewall запущен, но набор правил не загружен" \
+                "Служба активна, но в ядре нет входящих правил - файрвол Datacenter/Node выключен в веб-интерфейсе." \
+                "Включите файрвол в Datacenter > Firewall и задайте входящую политику drop либо остановите службу, чтобы не было ложного ощущения защиты." ""
             backend=""
         else
-            note "pve-firewall: active"
+            note "pve-firewall: активен"
         fi
     fi
 
     if [ -z "$backend" ]; then
         if [ "$IS_ROOT" != "1" ]; then
-            skip_check firewall FW-01 "cannot read firewall rules without root"
+            skip_check firewall FW-01 "без root нельзя прочитать правила файрвола"
         elif [ -n "$PUBLIC_PORTS" ]; then
-            res CRITICAL firewall FW-01 "No host firewall active" "Ports open on all interfaces: $(trim "$PUBLIC_PORTS")" \
-                "Enable a firewall and default-drop inbound: nftables, ufw enable, or firewalld --permanent." ""
+            res CRITICAL firewall FW-01 "Файрвол на хосте не активен" "Порты открыты на всех интерфейсах: $(trim "$PUBLIC_PORTS")" \
+                "Включите файрвол с запретом входящих по умолчанию: nftables, ufw enable или firewalld --permanent." ""
         else
-            res MEDIUM firewall FW-01 "No host firewall active" "No inbound ports found on public interfaces, but nothing filters new listeners." \
-                "Add a default-deny input policy before the next service you start is exposed by accident." ""
+            res MEDIUM firewall FW-01 "Файрвол на хосте не активен" "Открытых входящих портов на публичных интерфейсах не найдено, но новые службы ничем не фильтруются." \
+                "Добавьте входящую политику «запрещено по умолчанию», пока очередная запущенная служба случайно не оказалась открытой." ""
         fi
         return 0
     fi
@@ -1019,15 +1024,15 @@ check_firewall() {
         drop|reject|deny) deny_default=1 ;;
     esac
     if [ "$deny_default" = "1" ]; then
-        res PASS firewall FW-02 "Firewall default policy is $policy" "backend: $backend, rules: $rules" "" ""
+        res PASS firewall FW-02 "Политика файрвола по умолчанию: $policy" "бэкенд: $backend, правил: $rules" "" ""
     else
         if [ -n "$PUBLIC_PORTS" ]; then
-            res HIGH firewall FW-02 "Firewall input policy is '${policy:-not set}' (not drop)" \
-                "backend: $backend. Anything not explicitly allowed is accepted." \
-                "Set the input chain policy to drop and allow only the services you run." ""
+            res HIGH firewall FW-02 "Входящая политика файрвола: '${policy:-не задана}' (не drop)" \
+                "бэкенд: $backend. Всё, что не разрешено явно, принимается." \
+                "Задайте для цепочки input политику drop и разрешите только нужные службы." ""
         else
-            res MEDIUM firewall FW-02 "Firewall input policy is '${policy:-not set}' (not drop)" "backend: $backend" \
-                "Set the input chain policy to drop." ""
+            res MEDIUM firewall FW-02 "Входящая политика файрвола: '${policy:-не задана}' (не drop)" "бэкенд: $backend" \
+                "Задайте для цепочки input политику drop." ""
         fi
     fi
 
@@ -1035,9 +1040,9 @@ check_firewall() {
     if [ "$backend" = "nftables" ]; then
         local rs; rs=$(run nft list ruleset)
         if printf '%s' "$rs" | grep -qE 'iifname "lo" accept'; then
-            res PASS firewall FW-03 "Loopback explicitly accepted" "" "" ""
+            res PASS firewall FW-03 "Loopback явно разрешён" "" "" ""
         else
-            res INFO firewall FW-03 "No explicit loopback accept rule" "Local services bound to 127.0.0.1 may be affected by a default-drop policy." "" ""
+            res INFO firewall FW-03 "Нет явного правила, разрешающего loopback" "Политика drop по умолчанию может затронуть локальные службы на 127.0.0.1." "" ""
         fi
     fi
 
@@ -1047,18 +1052,18 @@ check_firewall() {
     if have docker && docker ps --format '{{.Names}}' 2>/dev/null | grep -qiE 'fail2ban|crowdsec'; then ips_active=1; fi
 
     if [ "$ips_active" = "1" ]; then
-        res INFO firewall FW-05 "Intrusion prevention software detected" "fail2ban or CrowdSec" "" ""
+        res INFO firewall FW-05 "Обнаружена система предотвращения вторжений" "fail2ban или CrowdSec" "" ""
     else
-        res INFO firewall FW-05 "No intrusion prevention software detected" "" ""
+        res INFO firewall FW-05 "Система предотвращения вторжений не обнаружена" "" ""
     fi
 }
 
 check_mac() {
     section_on mac || return 0
-    hdr "MANDATORY ACCESS CONTROL"
+    hdr "МАНДАТНОЕ УПРАВЛЕНИЕ ДОСТУПОМ"
     if [ "$IS_CONTAINER" = "1" ]; then
-        res INFO mac MAC-00 "Running inside a container ($VIRT)" "AppArmor/SELinux policy belongs to the host, not this container." \
-            "Audit the host for MAC status." ""
+        res INFO mac MAC-00 "Запуск внутри контейнера ($VIRT)" "Политика AppArmor/SELinux относится к хосту, а не к этому контейнеру." \
+            "Состояние MAC проверяйте на хосте." ""
         return 0
     fi
     local selinux="absent" apparmor="absent"
@@ -1074,9 +1079,9 @@ check_mac() {
     fi
 
     case "$selinux" in
-        Enforcing) res PASS mac MAC-01 "SELinux enforcing" "" "" ""; return 0 ;;
-        Permissive) res MEDIUM mac MAC-01 "SELinux permissive" "Policy is loaded but not enforced." "setenforce 1 and make it permanent in /etc/selinux/config" "" ;;
-        Disabled) res MEDIUM mac MAC-01 "SELinux disabled" "" "Enable enforcing mode or rely on AppArmor." "" ;;
+        Enforcing) res PASS mac MAC-01 "SELinux в режиме enforcing" "" "" ""; return 0 ;;
+        Permissive) res MEDIUM mac MAC-01 "SELinux в режиме permissive" "Политика загружена, но не применяется." "setenforce 1 и закрепите в /etc/selinux/config" "" ;;
+        Disabled) res MEDIUM mac MAC-01 "SELinux отключён" "" "Включите режим enforcing или используйте AppArmor." "" ;;
     esac
     case "$apparmor" in
         enabled)
@@ -1085,19 +1090,19 @@ check_mac() {
                 prof=$(run aa-status | grep -E 'profiles are in' | head -1 | sed 's/^ *//')
                 local enforce; enforce=$(run aa-status | grep -oE '[0-9]+ profiles are in enforce mode' | grep -oE '^[0-9]+')
                 if [ "${enforce:-0}" -gt 0 ]; then
-                    res PASS mac MAC-02 "AppArmor active ($prof)" "" "" ""
+                    res PASS mac MAC-02 "AppArmor активен ($prof)" "" "" ""
                 else
-                    res MEDIUM mac MAC-02 "AppArmor enabled but no profiles in enforce mode" "" "aa-enforce the profiles for your services." ""
+                    res MEDIUM mac MAC-02 "AppArmor включён, но нет профилей в режиме enforce" "" "Переведите профили ваших служб в enforce через aa-enforce." ""
                 fi
             else
-                res PASS mac MAC-02 "AppArmor enabled" "" "" ""
+                res PASS mac MAC-02 "AppArmor включён" "" "" ""
             fi
             ;;
-        disabled) res MEDIUM mac MAC-02 "AppArmor disabled" "No kernel MAC confinement for daemons." "apparmor_parser -r /etc/apparmor.d/* and set it enabled in grub." "" ;;
+        disabled) res MEDIUM mac MAC-02 "AppArmor отключён" "Демоны не ограничены MAC на уровне ядра." "apparmor_parser -r /etc/apparmor.d/* и включите AppArmor в grub." "" ;;
         absent)
             if [ "$selinux" = "absent" ]; then
-                res MEDIUM mac MAC-02 "No MAC module (AppArmor/SELinux) detected" "Nothing confines a compromised daemon." \
-                    "$(pkg_install_hint apparmor apparmor-utils) && systemctl enable --now apparmor   # or enable SELinux via /etc/selinux/config" ""
+                res MEDIUM mac MAC-02 "Модуль MAC (AppArmor/SELinux) не обнаружен" "Взломанный демон ничем не ограничен." \
+                    "$(pkg_install_hint apparmor apparmor-utils) && systemctl enable --now apparmor   # или включите SELinux через /etc/selinux/config" ""
             fi
             ;;
     esac
@@ -1107,26 +1112,26 @@ check_mac() {
 
 check_users() {
     section_on users || return 0
-    hdr "ACCOUNTS & AUTHENTICATION"
+    hdr "УЧЁТНЫЕ ЗАПИСИ И АУТЕНТИФИКАЦИЯ"
 
     # UID 0 accounts
     local uid0; uid0=$(awk -F: '($3==0){printf "%s ", $1}' /etc/passwd 2>/dev/null)
     uid0=$(trim "$uid0")
     if [ "$uid0" = "root" ]; then
-        res PASS users USR-01 "Only root has UID 0" "" "" ""
+        res PASS users USR-01 "UID 0 только у root" "" "" ""
     elif [ -n "$uid0" ]; then
-        res CRITICAL users USR-01 "Multiple UID 0 accounts" "accounts: $uid0" \
-            "Every UID 0 account is a full root backdoor. Remove or re-ID the extras." "$uid0"
+        res CRITICAL users USR-01 "Несколько учётных записей с UID 0" "учётные записи: $uid0" \
+            "Каждая учётная запись с UID 0 - полноценный бэкдор с правами root. Удалите лишние или смените им UID." "$uid0"
     fi
 
     # empty passwords
     if [ "$IS_ROOT" = "1" ] && [ -r /etc/shadow ]; then
         local empties; empties=$(awk -F: '($2==""){printf "%s ", $1}' /etc/shadow 2>/dev/null | sed 's/ $//')
         if [ -n "$empties" ]; then
-            res CRITICAL users USR-02 "Account(s) with an EMPTY password" "accounts: $empties" \
-                "Verify PAM and SSH policy. Lock password authentication for key-only or unused accounts, or set a strong password for accounts that need one." "$empties"
+            res CRITICAL users USR-02 "Учётные записи с ПУСТЫМ паролем" "учётные записи: $empties" \
+                "Проверьте политику PAM и SSH. Заблокируйте вход по паролю для учётных записей с входом по ключу и неиспользуемых либо задайте надёжный пароль тем, кому он нужен." "$empties"
         else
-            res PASS users USR-02 "No empty passwords in shadow" "" "" ""
+            res PASS users USR-02 "Пустых паролей в shadow нет" "" "" ""
         fi
         shadow_account_states
         local legacy_shadow unknown_shadow
@@ -1137,34 +1142,34 @@ check_users() {
             $2 != "" && $2 !~ /^[!*$]/ && !(length($2)==13 && $2 ~ /^[.\/0-9A-Za-z]+$/) {print $1}
         ' /etc/shadow 2>/dev/null)
         if [ -n "$legacy_shadow" ]; then
-            res HIGH users USR-03 "Password entries matching the legacy DES format" \
+            res HIGH users USR-03 "Записи паролей в устаревшем формате DES" \
                 "$(printf '%s\n' "$legacy_shadow" | paste -sd ' ' -)" \
-                "Reset passwords for accounts that still need local authentication. For key-only or unused accounts, check service dependencies and lock password authentication." ""
+                "Сбросьте пароли учётным записям, которым нужен локальный вход. Для входящих только по ключу и неиспользуемых проверьте зависимости служб и заблокируйте вход по паролю." ""
         fi
         if [ -n "$unknown_shadow" ]; then
-            res INFO users USR-03 "Unrecognised local password entry format" \
+            res INFO users USR-03 "Нераспознанный формат записи локального пароля" \
                 "$(printf '%s\n' "$unknown_shadow" | paste -sd ' ' -)" \
-                "Check the format against the host authentication stack. Reset or lock the password if the account no longer needs it." ""
+                "Сверьте формат со стеком аутентификации хоста. Сбросьте или заблокируйте пароль, если он учётной записи больше не нужен." ""
         fi
     else
-        skip_check users USR-02 "/etc/shadow not readable (need root)"
+        skip_check users USR-02 "/etc/shadow недоступен для чтения (нужен root)"
     fi
 
     # interactive accounts without a password lock
     local shells; shells=$(awk -F: '($7!~/(nologin|false)$/){printf "%s ", $1}' /etc/passwd 2>/dev/null | sed 's/ $//')
-    res DIAG users USR-04 "Accounts with a login shell" "$shells" "" ""
+    res DIAG users USR-04 "Учётные записи с командной оболочкой" "$shells" "" ""
 
     # password aging
     local maxdays; maxdays=$(awk '/^\s*PASS_MAX_DAYS/{print $2}' /etc/login.defs 2>/dev/null)
     if [ -n "$maxdays" ]; then
         if [ "$maxdays" -gt 365 ] 2>/dev/null || [ "$maxdays" -ge 99999 ] 2>/dev/null; then
-            res LOW users USR-05 "PASS_MAX_DAYS=$maxdays" "Passwords never expire." \
-                "Set PASS_MAX_DAYS to 365 for interactive accounts (or document why not)." ""
+            res LOW users USR-05 "PASS_MAX_DAYS=$maxdays" "Срок действия паролей не ограничен." \
+                "Задайте PASS_MAX_DAYS 365 для интерактивных учётных записей (или задокументируйте причину отказа)." ""
         else
-            res PASS users USR-05 "Password ageing configured (PASS_MAX_DAYS=$maxdays)" "" "" ""
+            res PASS users USR-05 "Срок действия паролей настроен (PASS_MAX_DAYS=$maxdays)" "" "" ""
         fi
     else
-        skip_check users USR-05 "PASS_MAX_DAYS not set in /etc/login.defs"
+        skip_check users USR-05 "PASS_MAX_DAYS не задан в /etc/login.defs"
     fi
 
     # password quality
@@ -1175,20 +1180,20 @@ check_users() {
         [ -n "$m" ] && minlen="$m"
     done
     if [ -n "$minlen" ] && [ "$minlen" -ge "$PASS_MIN_LEN" ] 2>/dev/null; then
-        res PASS users USR-06 "Password quality policy minlen=$minlen" "" "" ""
+        res PASS users USR-06 "Политика качества паролей: minlen=$minlen" "" "" ""
     elif [ -n "$minlen" ]; then
-        res MEDIUM users USR-06 "Weak password policy (minlen=$minlen)" "recommended >= $PASS_MIN_LEN" \
-            "Set minlen = $PASS_MIN_LEN plus dcredit/ucredit/lcredit/ocredit in pwquality.conf." ""
+        res MEDIUM users USR-06 "Слабая политика паролей (minlen=$minlen)" "рекомендуется >= $PASS_MIN_LEN" \
+            "Задайте minlen = $PASS_MIN_LEN и dcredit/ucredit/lcredit/ocredit в pwquality.conf." ""
     else
-        res LOW users USR-06 "No password quality policy (pwquality)" "The system accepts weak passwords for local accounts." \
-            "$(pkg_install_hint libpam-pwquality) and set minlen = $PASS_MIN_LEN in /etc/security/pwquality.conf." ""
+        res LOW users USR-06 "Нет политики качества паролей (pwquality)" "Система принимает слабые пароли локальных учётных записей." \
+            "$(pkg_install_hint libpam-pwquality) и задайте minlen = $PASS_MIN_LEN в /etc/security/pwquality.conf." ""
     fi
 
     # sudo
     if [ ! -r /etc/sudoers ] && have sudo; then
-        skip_check users USR-07 "cannot read /etc/sudoers"
-        skip_check users USR-08 "cannot inspect the complete sudoers configuration"
-        skip_check users USR-09 "cannot read /etc/sudoers"
+        skip_check users USR-07 "нет доступа на чтение /etc/sudoers"
+        skip_check users USR-08 "нельзя проверить конфигурацию sudoers целиком"
+        skip_check users USR-09 "нет доступа на чтение /etc/sudoers"
     elif [ -r /etc/sudoers ]; then
         local nopasswd=""
         for f in /etc/sudoers /etc/sudoers.d/*; do
@@ -1199,14 +1204,14 @@ check_users() {
         done
         if [ -n "$nopasswd" ]; then
             if printf '%s' "$nopasswd" | grep -qE 'NOPASSWD:[[:space:]]*(ALL[[:space:]]*$|ALL[[:space:]]*,|ALL[[:space:]]*:)'; then
-                res HIGH users USR-07 "sudo NOPASSWD without command restriction" "$(printf '%s' "$nopasswd" | head -3)" \
-                    "Check the effective permissions with sudo -l -U <user>. Remove unnecessary grants, restrict the run-as user and required commands and arguments, and validate changes with visudo." ""
+                res HIGH users USR-07 "sudo NOPASSWD без ограничения команд" "$(printf '%s' "$nopasswd" | head -3)" \
+                    "Проверьте действующие права через sudo -l -U <user>. Уберите лишние разрешения, ограничьте пользователя запуска, нужные команды и аргументы; изменения проверяйте через visudo." ""
             else
-                res MEDIUM users USR-07 "sudo NOPASSWD rules scoped to specific commands" "$(printf '%s' "$nopasswd" | head -3)" \
-                    "Check effective permissions with sudo -l -U <user>. Review unrestricted arguments, particularly for package managers, service managers and shells. Remove powers the account does not need and validate changes with visudo." ""
+                res MEDIUM users USR-07 "Правила sudo NOPASSWD ограничены конкретными командами" "$(printf '%s' "$nopasswd" | head -3)" \
+                    "Проверьте действующие права через sudo -l -U <user>. Обратите внимание на неограниченные аргументы, особенно у пакетных менеджеров, менеджеров служб и оболочек. Уберите лишние полномочия; изменения проверяйте через visudo." ""
             fi
         else
-            res PASS users USR-07 "No NOPASSWD rules in inspected sudoers files" "/etc/sudoers and readable files in /etc/sudoers.d" "" ""
+            res PASS users USR-07 "В проверенных файлах sudoers нет правил NOPASSWD" "/etc/sudoers и читаемые файлы в /etc/sudoers.d" "" ""
         fi
         local writable=""
         for f in /etc/sudoers /etc/sudoers.d/*; do
@@ -1215,20 +1220,20 @@ check_users() {
             case "$p" in 440|400|600|0) : ;; *) writable="$writable $f($p)" ;; esac
         done
         if [ -n "$writable" ]; then
-            res HIGH users USR-08 "Unexpected sudoers file permissions" "$(trim "$writable")" \
-                "chmod 440 on /etc/sudoers and /etc/sudoers.d/* (world-readable sudoers leaks policy, group-writable is a privilege escalation)." ""
+            res HIGH users USR-08 "Неожиданные права на файлы sudoers" "$(trim "$writable")" \
+                "chmod 440 для /etc/sudoers и /etc/sudoers.d/* (sudoers, читаемый всеми, раскрывает политику; запись для группы - путь к повышению привилегий)." ""
         else
-            res PASS users USR-08 "sudoers file permissions correct" "" "" ""
+            res PASS users USR-08 "Права на файлы sudoers корректны" "" "" ""
         fi
         local sudoers_log; sudoers_log=$(grep -hvE '^\s*(#|$)' /etc/sudoers 2>/dev/null | grep -c 'Defaults.*logfile')
         if [ "$sudoers_log" -gt 0 ]; then
-            res PASS users USR-09 "sudo command logging configured" "" "" ""
+            res PASS users USR-09 "Журналирование команд sudo настроено" "" "" ""
         else
-            res INFO users USR-09 "sudo commands not logged to a dedicated file" "sudo runs are in the journal on most modern distros, but a dedicated log survives journal rotation." \
-                "Add: Defaults logfile=\"/var/log/sudo.log\"" ""
+            res INFO users USR-09 "Команды sudo не пишутся в отдельный файл" "В большинстве современных дистрибутивов запуски sudo попадают в journal, но отдельный журнал переживает его ротацию." \
+                "Добавьте: Defaults logfile=\"/var/log/sudo.log\"" ""
         fi
     else
-        skip_check users USR-07 "sudo not installed"
+        skip_check users USR-07 "sudo не установлен"
     fi
 
     sudo_account_inventory
@@ -1245,7 +1250,7 @@ check_users() {
         fi
         [ -n "$members" ] && priv="$priv $grp=$(trim "$members")"
     done
-    res INFO users USR-10 "Privileged group members" "$(trim "$priv")" "Review: docker/lxd/disk members can become root without sudo." ""
+    res INFO users USR-10 "Участники привилегированных групп" "$(trim "$priv")" "Проверьте: участники docker/lxd/disk могут получить root без sudo." ""
 
     # SSH authorized_keys hygiene
     local ak_badperm="" ak_keys="" ak_risky=""
@@ -1259,21 +1264,21 @@ check_users() {
         case "$p" in 600|400) : ;; *) ak_badperm="$ak_badperm $ak($p,$own)" ;; esac
         if grep -qE 'no-pty|permitopen' "$ak" 2>/dev/null; then :; fi
         if grep -qE 'command=' "$ak" 2>/dev/null; then
-            ak_risky="$ak_risky $ak(forced-command keys present)"
+            ak_risky="$ak_risky $ak(есть ключи с принудительной командой)"
         fi
     done <<EOF
 $(find $homes -maxdepth 4 -name authorized_keys -type f 2>/dev/null)
 EOF
     if [ -n "$ak_badperm" ]; then
-        res MEDIUM users USR-11 "authorized_keys with loose permissions" "$(trim "$ak_badperm")" \
-            "chmod 600 on every authorized_keys; a writable file lets any local user install a key." ""
+        res MEDIUM users USR-11 "authorized_keys со слабыми правами" "$(trim "$ak_badperm")" \
+            "chmod 600 для каждого authorized_keys; в доступный на запись файл любой локальный пользователь может добавить свой ключ." ""
     elif [ -n "$ak_keys" ]; then
-        res PASS users USR-11 "authorized_keys permissions correct" "$(trim "$ak_keys")" "" ""
+        res PASS users USR-11 "Права на authorized_keys корректны" "$(trim "$ak_keys")" "" ""
     else
-        res INFO users USR-11 "No authorized_keys files found under /root or /home" "" "" ""
+        res INFO users USR-11 "Файлы authorized_keys в /root и /home не найдены" "" "" ""
     fi
     if [ -n "$ak_risky" ]; then
-        res INFO users USR-12 "authorized_keys with forced commands" "$(trim "$ak_risky")" "Verify each forced command is still intended." ""
+        res INFO users USR-12 "authorized_keys с принудительными командами" "$(trim "$ak_risky")" "Убедитесь, что каждая принудительная команда всё ещё нужна." ""
     fi
 
     # Check owners and the actual write/read permission bits.
@@ -1294,12 +1299,12 @@ EOF
         fi
     done
     if [ -n "$bad" ]; then
-        res HIGH users USR-13 "Unsafe ownership or permissions on account files" "${bad%$'\n'}" \
-            "Restore package and distribution defaults. Account files should be root-owned, with password hashes readable only to authorised administrators." ""
+        res HIGH users USR-13 "Небезопасные владелец или права на файлы учётных записей" "${bad%$'\n'}" \
+            "Верните значения по умолчанию из пакета и дистрибутива. Файлы учётных записей должны принадлежать root, а хеши паролей - читаться только уполномоченными администраторами." ""
     elif [ "$unavailable" -eq 1 ]; then
-        skip_check users USR-13 "could not inspect all account file ownership and modes"
+        skip_check users USR-13 "не удалось проверить владельца и права всех файлов учётных записей"
     else
-        res PASS users USR-13 "Account file ownership and permissions pass the baseline" "" "" ""
+        res PASS users USR-13 "Владелец и права файлов учётных записей соответствуют базовым требованиям" "" "" ""
     fi
 
     # failed logins
@@ -1312,35 +1317,35 @@ EOF
         faillog="/var/log/secure"
     elif have journalctl; then
         failcount=$(journalctl --since "24 hours ago" 2>/dev/null | grep -cE "Failed password|Invalid user|authentication failure")
-        faillog="journalctl (last 24h)"
+        faillog="journalctl (за 24 ч)"
     fi
     if [ -z "$faillog" ]; then
-        skip_check users USR-14 "no readable auth log"
+        skip_check users USR-14 "нет читаемого журнала аутентификации"
     else
         failcount=${failcount:-0}
         if [ "$failcount" -ge "$FAILLOGINS_FAIL" ]; then
-            res HIGH users USR-14 "$failcount failed logins ($faillog)" "Likely an active brute-force campaign." \
-                "Confirm fail2ban/CrowdSec is banning, or restrict SSH by source IP / key-only." ""
+            res HIGH users USR-14 "Неудачных входов: $failcount ($faillog)" "Похоже на активный перебор паролей." \
+                "Убедитесь, что fail2ban/CrowdSec банит, либо ограничьте SSH по IP-адресам / только ключами." ""
         elif [ "$failcount" -ge "$FAILLOGINS_WARN" ]; then
-            res MEDIUM users USR-14 "$failcount failed logins ($faillog)" "Background noise above normal." \
-                "Check which accounts are targeted; disable or lock them." ""
+            res MEDIUM users USR-14 "Неудачных входов: $failcount ($faillog)" "Фоновый шум выше нормы." \
+                "Проверьте, какие учётные записи атакуют; отключите или заблокируйте их." ""
         else
-            res PASS users USR-14 "Failed logins within normal range ($failcount, $faillog)" "" "" ""
+            res PASS users USR-14 "Неудачные входы в пределах нормы ($failcount, $faillog)" "" "" ""
         fi
     fi
 
     # recent successful logins
     if have last; then
-        res DIAG users USR-15 "Last successful logins" "$(run last -n 5 2>/dev/null | head -5 | tr '\n' '|')" "Verify every entry is you." ""
+        res DIAG users USR-15 "Последние успешные входы" "$(run last -n 5 2>/dev/null | head -5 | tr '\n' '|')" "Убедитесь, что все входы - ваши." ""
     fi
 }
 
 check_network() {
     section_on network || return 0
-    hdr "NETWORK & KERNEL HARDENING"
+    hdr "СЕТЬ И ЗАЩИТА ЯДРА"
 
     if [ "$IS_CONTAINER" = "1" ]; then
-        note "container detected: sysctl values below are the HOST kernel, not writable from here"
+        note "обнаружен контейнер: значения sysctl ниже относятся к ядру ХОСТА и отсюда не меняются"
     fi
 
     # sysctl hardening matrix
@@ -1351,8 +1356,8 @@ check_network() {
         [ -z "$got" ] && continue
         tot=$((tot + 1))
         case "$want" in
-            ">=1")  if [ "${got:-0}" -ge 1 ] 2>/dev/null; then ok=$((ok+1)); else dev="$dev\n  $k = $got (want >= $want)"; fi ;;
-            *)      if [ "$got" = "$want" ]; then ok=$((ok+1)); else dev="$dev\n  $k = $got (want $want)"; fi ;;
+            ">=1")  if [ "${got:-0}" -ge 1 ] 2>/dev/null; then ok=$((ok+1)); else dev="$dev\n  $k = $got (нужно >= $want)"; fi ;;
+            *)      if [ "$got" = "$want" ]; then ok=$((ok+1)); else dev="$dev\n  $k = $got (нужно $want)"; fi ;;
         esac
     done <<EOF
 net.ipv4.tcp_syncookies 1
@@ -1376,17 +1381,17 @@ kernel.unprivileged_bpf_disabled >=1
 net.core.bpf_jit_harden 1
 EOF
     if [ "$tot" -eq 0 ]; then
-        skip_check network NET-01 "sysctl values not readable"
+        skip_check network NET-01 "значения sysctl недоступны для чтения"
     else
         local pct=$(( ok * 100 / tot ))
         if [ "$pct" -eq 100 ]; then
-            res PASS network NET-01 "Kernel hardening sysctls all set ($ok/$tot)" "" "" ""
+            res PASS network NET-01 "Все защитные sysctl ядра заданы ($ok/$tot)" "" "" ""
         elif [ "$pct" -ge 70 ]; then
-            res LOW network NET-01 "Kernel hardening $pct% ($ok/$tot)" "$(printf '%b' "$dev")" \
-                "Add the missing lines to /etc/sysctl.d/99-hardening.conf and sysctl --system." ""
+            res LOW network NET-01 "Защита ядра: $pct% ($ok/$tot)" "$(printf '%b' "$dev")" \
+                "Добавьте недостающие строки в /etc/sysctl.d/99-hardening.conf и выполните sysctl --system." ""
         else
-            res MEDIUM network NET-01 "Kernel hardening $pct% ($ok/$tot)" "$(printf '%b' "$dev")" \
-                "Apply a hardening sysctl drop-in: /etc/sysctl.d/99-hardening.conf" ""
+            res MEDIUM network NET-01 "Защита ядра: $pct% ($ok/$tot)" "$(printf '%b' "$dev")" \
+                "Примените защитный drop-in для sysctl: /etc/sysctl.d/99-hardening.conf" ""
         fi
     fi
 
@@ -1394,24 +1399,24 @@ EOF
     local fwd; fwd=$(sysctl_val net.ipv4.ip_forward)
     if [ "$fwd" = "1" ]; then
         if [ "$IS_CONTAINER" = "1" ] || have docker || have podman || grep -qiE 'kubernetes|kubelet' /proc/1/cmdline 2>/dev/null; then
-            res INFO network NET-02 "IP forwarding enabled (expected for container/router host)" "" \
-                "Make sure a firewall filters forwarded traffic." ""
+            res INFO network NET-02 "IP-форвардинг включён (ожидаемо для хоста с контейнерами/маршрутизатора)" "" \
+                "Убедитесь, что файрвол фильтрует транзитный трафик." ""
         else
-            res MEDIUM network NET-02 "IPv4 forwarding enabled with no container/router role" "net.ipv4.ip_forward = 1" \
-                "This host routes between networks for free if compromised. Set net.ipv4.ip_forward = 0." ""
+            res MEDIUM network NET-02 "IPv4-форвардинг включён без роли контейнерного хоста/маршрутизатора" "net.ipv4.ip_forward = 1" \
+                "При взломе хост станет готовым маршрутизатором между сетями. Задайте net.ipv4.ip_forward = 0." ""
         fi
     else
-        res PASS network NET-02 "IPv4 forwarding disabled" "" "" ""
+        res PASS network NET-02 "IPv4-форвардинг отключён" "" "" ""
     fi
 
     # IPv6 router advertisements
     if [ -e /proc/sys/net/ipv6/conf/all/accept_ra ]; then
         local ra; ra=$(sysctl_val net.ipv6.conf.all.accept_ra)
         if [ "$ra" = "1" ]; then
-            res LOW network NET-03 "IPv6 accepts router advertisements" "A hostile RA on the link can redirect your traffic." \
-                "Set net.ipv6.conf.all.accept_ra = 0 on a server that is not an IPv6 router." ""
+            res LOW network NET-03 "IPv6 принимает объявления маршрутизаторов (RA)" "Поддельное RA в сегменте может перенаправить ваш трафик." \
+                "Задайте net.ipv6.conf.all.accept_ra = 0 на сервере, который не является IPv6-маршрутизатором." ""
         else
-            res PASS network NET-03 "IPv6 router advertisements ignored" "" "" ""
+            res PASS network NET-03 "Объявления маршрутизаторов IPv6 игнорируются" "" "" ""
         fi
     fi
 
@@ -1427,37 +1432,37 @@ EOF
 $(run ip link | grep -i 'PROMISC')
 EOF
     if [ -n "$(trim "$prom")" ]; then
-        res MEDIUM network NET-04 "Interface(s) in promiscuous mode with no bridge role" "$(trim "$prom")" \
-            "Promiscuity outside a bridge/bond is a classic sniffing rootkit sign." ""
+        res MEDIUM network NET-04 "Интерфейсы в неразборчивом режиме (promiscuous) вне моста" "$(trim "$prom")" \
+            "Promiscuous-режим вне моста/бонда - классический признак руткита-сниффера." ""
     else
-        res PASS network NET-04 "No unexpected promiscuous interfaces" "" "" ""
+        res PASS network NET-04 "Неожиданных promiscuous-интерфейсов нет" "" "" ""
     fi
 
     # rpcbind / portmapper
     if printf '%s\n' "$LISTEN_ROWS" | grep -qE '^udp [^ ]+ 111 '; then
-        res LOW network NET-05 "rpcbind (portmapper) has a wildcard listener" "Local TCP port 111 is bound to a wildcard address." \
-                "Disable rpcbind if you do not serve NFS: systemctl disable --now rpcbind.socket rpcbind" ""
+        res LOW network NET-05 "rpcbind (portmapper) слушает на всех адресах" "Локальный порт 111 привязан ко всем адресам (wildcard)." \
+                "Отключите rpcbind, если не раздаёте NFS: systemctl disable --now rpcbind.socket rpcbind" ""
     fi
 }
 
 check_ports() {
     section_on ports || return 0
-    hdr "LISTENING SERVICES"
+    hdr "СЛУШАЮЩИЕ СЛУЖБЫ"
     if [ "$SOCKETS_COLLECTED" != 1 ]; then
-        skip_check ports PRT-00 "could not read TCP and UDP listening sockets with ss"
+        skip_check ports PRT-00 "не удалось прочитать слушающие сокеты TCP и UDP через ss"
         return 0
     fi
 
     if [ -z "$NON_LOOPBACK_PORTS" ]; then
-        res PASS ports PRT-01 "No sockets listening on non-loopback addresses" "" "" ""
+        res PASS ports PRT-01 "Нет сокетов, слушающих не-loopback адреса" "" "" ""
     else
         local n; n=$(printf '%s' "$NON_LOOPBACK_PORTS" | wc -w)
-        res DIAG ports PRT-01 "$n distinct port(s) listening on non-loopback addresses" \
+        res DIAG ports PRT-01 "Портов, слушающих не-loopback адреса: $n" \
             "$(trim "$NON_LOOPBACK_PORTS")" "" ""
     fi
     if [ -n "$LISTENER_DETAILS" ]; then
-        res DIAG ports PRT-02 "Listening sockets (TCP and UDP)" "${LISTENER_DETAILS%$'\n'}" \
-            "Wildcard is a bind address, not an external reachability result. An unknown process may indicate insufficient privileges." ""
+        res DIAG ports PRT-02 "Слушающие сокеты (TCP и UDP)" "${LISTENER_DETAILS%$'\n'}" \
+            "Wildcard - это адрес привязки, а не подтверждение доступности извне. Неизвестный процесс может означать нехватку прав." ""
     fi
 
     collect_exposed
@@ -1465,35 +1470,35 @@ check_ports() {
     sensitive=$(awk -v ports="$DANGEROUS_PORTS" '
         BEGIN {n=split(ports,p); for(i=1;i<=n;i++) watched[p[i]]=1}
         $1=="tcp" && $4!="LOCAL" && ($3 in watched) {
-            binding = ($4=="PUBLIC" ? "wildcard" : ($4=="LINK" ? "link-local" : "specific"))
+            binding = ($4=="PUBLIC" ? "все адреса" : ($4=="LINK" ? "link-local" : "конкретный адрес"))
             print $1, $2 ":" $3, "(" binding ")"
         }
     ' <<<"$LISTEN_ROWS")
     if [ -n "$EXPOSED_DANGEROUS" ]; then
-        res HIGH ports PRT-03 "Ports associated with database or management services use wildcard binds" \
+        res HIGH ports PRT-03 "Порты баз данных или служб управления слушают на всех адресах" \
             "$sensitive" \
-            "Identify each owning service and verify both IPv4 and IPv6 access controls. Restrict its bind address or firewall sources to the clients that need it." ""
+            "Определите службу-владельца каждого порта и проверьте ограничения доступа для IPv4 и IPv6. Ограничьте адрес привязки или источники в файрволе только нужными клиентами." ""
     elif [ -n "$sensitive" ]; then
-        res INFO ports PRT-03 "Database or management port candidates bound to specific addresses" \
+        res INFO ports PRT-03 "Порты баз данных или служб управления привязаны к конкретным адресам" \
             "$sensitive" \
-            "Verify each owning service and confirm that the selected interface and firewall sources match its intended clients." ""
+            "Проверьте службу-владельца каждого порта и убедитесь, что интерфейс и источники в файрволе соответствуют её клиентам." ""
     else
-        res PASS ports PRT-03 "No non-loopback TCP listeners on checked database or management ports" \
-            "Checked ports: $(trim "$DANGEROUS_PORTS")" "" ""
+        res PASS ports PRT-03 "На проверенных портах баз данных и управления нет не-loopback TCP-сокетов" \
+            "Проверенные порты: $(trim "$DANGEROUS_PORTS")" "" ""
     fi
 
 }
 
 check_docker() {
     section_on docker || return 0
-    hdr "CONTAINER RUNTIME"
+    hdr "КОНТЕЙНЕРЫ"
     if ! have docker && ! have podman; then
-        skip_check docker DKR-00 "no container runtime installed"
+        skip_check docker DKR-00 "среда выполнения контейнеров не установлена"
         return 0
     fi
     local runtime="docker"; have docker || runtime="podman"
     if ! $runtime info >/dev/null 2>&1; then
-        skip_check docker DKR-00 "$runtime daemon not reachable (permissions or not running)"
+        skip_check docker DKR-00 "демон $runtime недоступен (нет прав или не запущен)"
         return 0
     fi
 
@@ -1502,10 +1507,10 @@ check_docker() {
     if [ -S "$sock" ]; then
         local p own; p=$(file_perm "$sock"); own=$(file_owner "$sock")
         if [ "${p: -1}" = "6" ] || [ "${p: -1}" = "7" ]; then
-            res CRITICAL docker DKR-01 "docker.sock is world-accessible" "$sock is $p ($own)" \
-                "Any local user can become root through the Docker API. chmod 660 and add trusted users to the docker group." ""
+            res CRITICAL docker DKR-01 "docker.sock доступен всем" "$sock: права $p ($own)" \
+                "Любой локальный пользователь может стать root через Docker API. Выполните chmod 660 и добавьте доверенных пользователей в группу docker." ""
         else
-            res PASS docker DKR-01 "docker.sock permissions ok" "$sock is $p ($own)" "" ""
+            res PASS docker DKR-01 "Права docker.sock в норме" "$sock: права $p ($own)" "" ""
         fi
     fi
 
@@ -1523,16 +1528,16 @@ check_docker() {
             printf '%s' "$inspect" | grep -qE '"NetworkMode": "host"' && hostnet="$hostnet $name"
             printf '%s' "$inspect" | grep -qE '/var/run/docker\.sock' && sockmount="$sockmount $name"
         done
-        [ -n "$(trim "$priv")" ] && res HIGH docker DKR-02 "Privileged container(s) running" "$(trim "$priv")" \
-            "A privileged container is root on the host. Drop --privileged and grant only needed capabilities." ""
-        [ -n "$(trim "$sockmount")" ] && res HIGH docker DKR-03 "Container(s) mounting docker.sock" "$(trim "$sockmount")" \
-            "Verify which Docker daemon the socket controls and which workloads can access it. Remove the mount where it is unnecessary or isolate the runner on a dedicated daemon." ""
-        [ -n "$(trim "$hostpid")" ] && res MEDIUM docker DKR-04 "Container(s) sharing host PID namespace" "$(trim "$hostpid")" \
-            "Host processes are visible and signalable from inside." ""
-        [ -n "$(trim "$hostnet")" ] && res INFO docker DKR-05 "Container(s) using host network namespace" "$(trim "$hostnet")" \
-            "Ports they open are open on the host directly." ""
+        [ -n "$(trim "$priv")" ] && res HIGH docker DKR-02 "Запущены привилегированные контейнеры" "$(trim "$priv")" \
+            "Привилегированный контейнер равен root на хосте. Уберите --privileged и выдайте только нужные capabilities." ""
+        [ -n "$(trim "$sockmount")" ] && res HIGH docker DKR-03 "Контейнеры с примонтированным docker.sock" "$(trim "$sockmount")" \
+            "Проверьте, каким демоном Docker управляет сокет и какие нагрузки имеют к нему доступ. Уберите монтирование там, где оно не нужно, или вынесите раннер на отдельный демон." ""
+        [ -n "$(trim "$hostpid")" ] && res MEDIUM docker DKR-04 "Контейнеры в PID-пространстве хоста" "$(trim "$hostpid")" \
+            "Процессы хоста видны изнутри, и им можно посылать сигналы." ""
+        [ -n "$(trim "$hostnet")" ] && res INFO docker DKR-05 "Контейнеры в сетевом пространстве хоста" "$(trim "$hostnet")" \
+            "Открытые ими порты открыты прямо на хосте." ""
         if [ -z "$(trim "$priv$sockmount")" ]; then
-            res PASS docker DKR-06 "No privileged containers or mounted docker.sock" "$(run docker ps --format '{{.Names}}' | tr '\n' ' ')" "" ""
+            res PASS docker DKR-06 "Нет привилегированных контейнеров и примонтированного docker.sock" "$(run docker ps --format '{{.Names}}' | tr '\n' ' ')" "" ""
         fi
     fi
 }
@@ -1556,18 +1561,18 @@ package_owner() {
             result=${result##* is owned by } ;;
         pacman) result=$(pacman -Qoq "$path" 2>/dev/null) || result="" ;;
     esac
-    printf '%s' "${result:-unowned or unknown}"
+    printf '%s' "${result:-нет владельца или неизвестно}"
 }
 
 privileged_files() {
     if [ "$IS_ROOT" != 1 ] || ! have findmnt; then
-        skip_check fs FSS-03 "need root and findmnt for local SUID/SGID inventory"
+        skip_check fs FSS-03 "нужны root и findmnt для инвентаризации SUID/SGID"
         return
     fi
     local mount_info mount fs opts mode uid gid file owner entries="" flagged="" unpackaged="" errors=0
     local -a mounts=()
     if ! mount_info=$(findmnt -rn -o TARGET,FSTYPE,OPTIONS 2>/dev/null); then
-        skip_check fs FSS-03 "could not read mount inventory"
+        skip_check fs FSS-03 "не удалось прочитать список монтирований"
         return
     fi
     while read -r mount fs opts; do
@@ -1581,14 +1586,14 @@ privileged_files() {
         mounts+=("$mount")
     done <<<"$mount_info"
     if [ "${#mounts[@]}" -eq 0 ]; then
-        skip_check fs FSS-03 "no supported local filesystems with suid enabled"
+        skip_check fs FSS-03 "нет поддерживаемых локальных ФС с включённым suid"
         return
     fi
     while IFS= read -r -d '' mode && IFS= read -r -d '' uid && IFS= read -r -d '' gid && IFS= read -r -d '' file; do
         if [ -z "$mode" ]; then errors=1; continue; fi
         owner=$(package_owner "$file")
         entries+="$mode uid=$uid gid=$gid | $owner | $file"$'\n'
-        if [ "$owner" = "unowned or unknown" ]; then
+        if [ "$owner" = "нет владельца или неизвестно" ]; then
             unpackaged+="$mode uid=$uid gid=$gid | $file"$'\n'
         fi
         if (( (8#$mode & 0002) != 0 )) || { (( (8#$mode & 0020) != 0 )) && [ "$gid" != 0 ]; }; then
@@ -1601,23 +1606,23 @@ privileged_files() {
             || printf '\0\0\0\0'
     )
     if [ -n "$flagged" ]; then
-        res HIGH fs FSS-03 "SUID/SGID files with write access for non-root groups or other users" "${flagged%$'\n'}" \
-            "Verify the package and intended ownership, remove unnecessary write access, and clear set-ID bits from files that do not require them." ""
+        res HIGH fs FSS-03 "SUID/SGID-файлы, доступные на запись не-root группам или остальным" "${flagged%$'\n'}" \
+            "Проверьте пакет и ожидаемого владельца, уберите лишние права на запись и снимите set-ID биты с файлов, которым они не нужны." ""
     elif [ "$errors" = 1 ]; then
-        skip_check fs FSS-03 "set-ID scan returned partial results"
+        skip_check fs FSS-03 "поиск set-ID файлов дал неполный результат"
     else
-        res PASS fs FSS-03 "No writable SUID/SGID files in inspected local paths" "" "" ""
+        res PASS fs FSS-03 "В проверенных локальных путях нет доступных на запись SUID/SGID-файлов" "" "" ""
     fi
-    res DIAG fs FSS-09 "SUID and SGID inventory" "${entries%$'\n'}" \
-        "Scope: supported local filesystems with suid enabled. Container storage is excluded. Review unpackaged files individually." ""
+    res DIAG fs FSS-09 "Перечень SUID- и SGID-файлов" "${entries%$'\n'}" \
+        "Охват: поддерживаемые локальные ФС с включённым suid. Хранилища контейнеров исключены. Файлы не из пакетов проверьте по отдельности." ""
 
     if [ -n "$unpackaged" ]; then
-        res INFO fs FSS-11 "Set-ID files without a confirmed package owner" "${unpackaged%$'\n'}" \
-            "Verify locally installed set-ID files against your intended baseline." ""
+        res INFO fs FSS-11 "Set-ID файлы без подтверждённого пакета-владельца" "${unpackaged%$'\n'}" \
+            "Сверьте локально установленные set-ID файлы с ожидаемым состоянием." ""
     fi
 
     if ! have getcap; then
-        skip_check fs FSS-10 "getcap is unavailable"
+        skip_check fs FSS-10 "getcap недоступен"
         return
     fi
     local caps="" cap_record cap_file cap_error=0
@@ -1633,41 +1638,41 @@ privileged_files() {
             -type f -exec getcap -n {} + 2>/dev/null || printf '__NIXSEC_SCAN_ERROR__\n'
     )
     if [ -n "$caps" ]; then
-        res DIAG fs FSS-10 "File capabilities inventory" "${caps%$'\n'}" \
-            "Review capability sets and confirm the file, owner and package are expected." ""
+        res DIAG fs FSS-10 "Перечень файловых capabilities" "${caps%$'\n'}" \
+            "Проверьте наборы capabilities и убедитесь, что файл, владелец и пакет ожидаемы." ""
     elif [ "$cap_error" = 1 ]; then
-        skip_check fs FSS-10 "capability scan was incomplete"
+        skip_check fs FSS-10 "поиск capabilities выполнен не полностью"
     else
-        res DIAG fs FSS-10 "No file capabilities returned in inspected paths" "" "" ""
+        res DIAG fs FSS-10 "В проверенных путях файловых capabilities нет" "" "" ""
     fi
 }
 
 check_filesystem() {
     section_on fs || return 0
-    hdr "FILESYSTEM & BINARY INTEGRITY"
+    hdr "ФАЙЛОВАЯ СИСТЕМА И ЦЕЛОСТНОСТЬ"
 
     # mount options
     local mp opts bad=""
     for mp in /tmp /var/tmp /dev/shm; do
         opts=$(awk -v m="$mp" '$2==m{print $4}' /proc/mounts 2>/dev/null | head -1)
         [ -z "$opts" ] && continue
-        case "$opts" in *noexec*) : ;; *) bad="$bad $mp(no noexec)" ;; esac
-        case "$opts" in *nosuid*) : ;; *) bad="$bad $mp(no nosuid)" ;; esac
+        case "$opts" in *noexec*) : ;; *) bad="$bad $mp(нет noexec)" ;; esac
+        case "$opts" in *nosuid*) : ;; *) bad="$bad $mp(нет nosuid)" ;; esac
     done
     if [ -n "$(trim "$bad")" ]; then
-        res MEDIUM fs FSS-01 "World-writable mount(s) without noexec/nosuid" "$(trim "$bad")" \
-            "Attackers stage payloads in /tmp and /dev/shm. Mount with noexec,nosuid,nodev (or use a systemd mount unit)." ""
+        res MEDIUM fs FSS-01 "Общедоступные на запись точки монтирования без noexec/nosuid" "$(trim "$bad")" \
+            "Злоумышленники размещают полезную нагрузку в /tmp и /dev/shm. Монтируйте с noexec,nosuid,nodev (или через mount-юнит systemd)." ""
     else
-        res PASS fs FSS-01 "World-writable mounts carry noexec/nosuid" "" "" ""
+        res PASS fs FSS-01 "Общедоступные на запись точки монтирования имеют noexec/nosuid" "" "" ""
     fi
 
     # executables staged in tmp
     local staged; staged=$(find /tmp /var/tmp /dev/shm -xdev -maxdepth 3 -type f \( -perm -u+x -o -name '*.sh' -o -name '*.py' -o -name '*.pl' \) 2>/dev/null | head -12)
     if [ -n "$staged" ]; then
-        res MEDIUM fs FSS-02 "Executable/script files in world-writable directories" "$(printf '%s' "$staged" | head -6 | tr '\n' '|')" \
-            "Verify each one is legitimate - this is where miners and droppers live." ""
+        res MEDIUM fs FSS-02 "Исполняемые файлы/скрипты в общедоступных на запись каталогах" "$(printf '%s' "$staged" | head -6 | tr '\n' '|')" \
+            "Проверьте легитимность каждого - именно здесь живут майнеры и дропперы." ""
     else
-        res PASS fs FSS-02 "Nothing executable staged in /tmp, /var/tmp, /dev/shm" "" "" ""
+        res PASS fs FSS-02 "В /tmp, /var/tmp, /dev/shm нет исполняемых файлов" "" "" ""
     fi
 
     privileged_files
@@ -1675,49 +1680,49 @@ check_filesystem() {
     # world-writable files in /etc
     local ww; ww=$(find /etc -xdev -type f -perm -0002 2>/dev/null | head -10)
     if [ -n "$ww" ]; then
-        res HIGH fs FSS-04 "World-writable file(s) under /etc" "$(printf '%s' "$ww" | tr '\n' '|')" \
-            "Any local user can edit these - a direct path to root." ""
+        res HIGH fs FSS-04 "Файлы в /etc, доступные на запись всем" "$(printf '%s' "$ww" | tr '\n' '|')" \
+            "Их может изменить любой локальный пользователь - прямой путь к root." ""
     else
-        res PASS fs FSS-04 "No world-writable files under /etc" "" "" ""
+        res PASS fs FSS-04 "В /etc нет файлов, доступных на запись всем" "" "" ""
     fi
 
     # ld.so.preload - classic rootkit hook
     if [ -s /etc/ld.so.preload ]; then
-        res CRITICAL fs FSS-05 "/etc/ld.so.preload is not empty" "$(cat /etc/ld.so.preload 2>/dev/null | head -3 | tr '\n' '|')" \
-            "This is the signature of a userland rootkit (libprocesshider and similar) unless you installed it deliberately." ""
+        res CRITICAL fs FSS-05 "/etc/ld.so.preload не пуст" "$(cat /etc/ld.so.preload 2>/dev/null | head -3 | tr '\n' '|')" \
+            "Это признак пользовательского руткита (libprocesshider и подобных), если только вы не настроили это сами." ""
     else
-        res PASS fs FSS-05 "/etc/ld.so.preload clean" "" "" ""
+        res PASS fs FSS-05 "/etc/ld.so.preload чист" "" "" ""
     fi
 
     # processes running from deleted or temp binaries
     if [ "$IS_ROOT" = "1" ]; then
         local del; del=$(ls -l /proc/[0-9]*/exe 2>/dev/null | grep '(deleted)' | sed 's/.*-> //' | sort -u | head -8)
         if [ -n "$del" ]; then
-            res MEDIUM fs FSS-06 "Process(es) running from a deleted binary" "$(printf '%s' "$del" | tr '\n' '|')" \
-                "Usually a service that was upgraded without restart; occasionally a binary deleted to hide itself." ""
+            res MEDIUM fs FSS-06 "Процессы, запущенные из удалённого бинарника" "$(printf '%s' "$del" | tr '\n' '|')" \
+                "Обычно это служба, обновлённая без перезапуска; изредка - бинарник, удалённый для сокрытия." ""
         else
-            res PASS fs FSS-06 "No process running from a deleted binary" "" "" ""
+            res PASS fs FSS-06 "Нет процессов, запущенных из удалённого бинарника" "" "" ""
         fi
         local tmpexec; tmpexec=$(ls -l /proc/[0-9]*/exe 2>/dev/null | grep -oE '/(tmp|dev/shm|var/tmp)/[^ ]+' | sort -u | head -6)
         if [ -n "$tmpexec" ]; then
-            res HIGH fs FSS-07 "Process(es) executing from a world-writable path" "$(printf '%s' "$tmpexec" | tr '\n' '|')" \
-                "Investigate immediately - legitimate daemons do not run from /tmp." ""
+            res HIGH fs FSS-07 "Процессы, запущенные из общедоступного на запись пути" "$(printf '%s' "$tmpexec" | tr '\n' '|')" \
+                "Разберитесь немедленно - легитимные демоны из /tmp не запускаются." ""
         fi
     else
-        skip_check fs FSS-06 "need root for /proc/*/exe inspection"
+        skip_check fs FSS-06 "нужен root для проверки /proc/*/exe"
     fi
 
     # package database integrity
     if have debsums && [ "$IS_ROOT" = "1" ]; then
         local ds; ds=$(run debsums -c 2>/dev/null | head -10)
         if [ -n "$ds" ]; then
-            res MEDIUM fs FSS-08 "Modified files from installed packages (debsums)" "$(printf '%s' "$ds" | tr '\n' '|')" \
-                "Conffile edits are normal; unexpected binaries/libs are a compromise indicator." ""
+            res MEDIUM fs FSS-08 "Изменённые файлы установленных пакетов (debsums)" "$(printf '%s' "$ds" | tr '\n' '|')" \
+                "Правки конфигов - норма; неожиданно изменённые бинарники/библиотеки - признак компрометации." ""
         else
-            res PASS fs FSS-08 "Package file checksums clean (debsums)" "" "" ""
+            res PASS fs FSS-08 "Контрольные суммы файлов пакетов в порядке (debsums)" "" "" ""
         fi
     else
-        skip_check fs FSS-08 "debsums/rpm -Va not available"
+        skip_check fs FSS-08 "debsums/rpm -Va недоступны"
     fi
 }
 
@@ -1725,7 +1730,7 @@ check_filesystem() {
 
 check_persistence() {
     section_on persistence || return 0
-    hdr "PERSISTENCE & STARTUP"
+    hdr "АВТОЗАПУСК И ЗАКРЕПЛЕНИЕ"
 
     # cron permissions
     local bad="" d
@@ -1737,15 +1742,15 @@ check_persistence() {
         case "$oth" in 2|3|6|7) bad="$bad $d($p,$own)" ;; esac
     done
     if [ -n "$(trim "$bad")" ]; then
-        res HIGH persistence PST-01 "Cron path writable by non-root" "$(trim "$bad")" \
-            "Any local user can add a cron job and get code execution as root on the next tick. chmod go-w." ""
+        res HIGH persistence PST-01 "Путь cron доступен на запись не-root" "$(trim "$bad")" \
+            "Любой локальный пользователь может добавить задание cron и при следующем запуске выполнить код от root. chmod go-w." ""
     else
-        res PASS persistence PST-01 "Cron configuration not writable by non-root" "" "" ""
+        res PASS persistence PST-01 "Конфигурация cron недоступна на запись не-root" "" "" ""
     fi
 
     # cron entries summary
-    local crons; crons=$( { ls /etc/cron.d 2>/dev/null; crontab -l 2>/dev/null | sed 's/^/(current user) /'; } | head -8 | tr '\n' '|')
-    res DIAG persistence PST-02 "Cron inventory" "${crons:-no /etc/cron.d entries}" "Review for jobs you do not recognise." ""
+    local crons; crons=$( { ls /etc/cron.d 2>/dev/null; crontab -l 2>/dev/null | sed 's/^/(текущий пользователь) /'; } | head -8 | tr '\n' '|')
+    res DIAG persistence PST-02 "Перечень заданий cron" "${crons:-в /etc/cron.d записей нет}" "Проверьте, нет ли незнакомых заданий." ""
 
     # startup scripts
     bad=""
@@ -1756,15 +1761,15 @@ check_persistence() {
         case "$oth" in 2|3|6|7) bad="$bad $f($p)" ;; esac
     done
     if [ -n "$(trim "$bad")" ]; then
-        res HIGH persistence PST-03 "Startup file writable by non-root" "$(trim "$bad")" \
-            "Root code execution at next boot. chmod go-w." ""
+        res HIGH persistence PST-03 "Файл автозапуска доступен на запись не-root" "$(trim "$bad")" \
+            "Выполнение кода от root при следующей загрузке. chmod go-w." ""
     else
-        res PASS persistence PST-03 "Startup scripts not writable by non-root" "" "" ""
+        res PASS persistence PST-03 "Скрипты автозапуска недоступны на запись не-root" "" "" ""
     fi
 
     # Root shell startup files
     if [ ! -x /root ]; then
-        skip_check persistence PST-04 "cannot inspect files under /root"
+        skip_check persistence PST-04 "нет доступа к файлам в /root"
     else
         local perm_unreadable=0
         bad=""
@@ -1780,12 +1785,12 @@ check_persistence() {
             fi
         done
         if [ -n "$bad" ]; then
-            res MEDIUM persistence PST-04 "Root shell init file writable by group/other" "$(trim "$bad")" \
-                "Verify the intended owner and remove group and other write access from the listed files." ""
+            res MEDIUM persistence PST-04 "Файл инициализации оболочки root доступен на запись группе/остальным" "$(trim "$bad")" \
+                "Проверьте владельца и уберите у перечисленных файлов право записи для группы и остальных." ""
         elif [ "$perm_unreadable" = 1 ]; then
-            skip_check persistence PST-04 "could not determine permissions for all root shell files"
+            skip_check persistence PST-04 "не удалось определить права всех файлов оболочки root"
         else
-            res PASS persistence PST-04 "Root shell init files are not writable by group/other" "" "" ""
+            res PASS persistence PST-04 "Файлы инициализации оболочки root недоступны на запись группе/остальным" "" "" ""
         fi
     fi
 
@@ -1799,13 +1804,13 @@ check_persistence() {
             case "$oth" in 2|3|6|7) bad="$bad $f($p)" ;; esac
         done
         if [ -n "$(trim "$bad")" ]; then
-            res HIGH persistence PST-05 "systemd unit file writable by non-root" "$(trim "$bad")" \
-                "systemctl daemon-reload && systemctl start <unit> = root. Restore 644 root:root." ""
+            res HIGH persistence PST-05 "Юнит-файл systemd доступен на запись не-root" "$(trim "$bad")" \
+                "systemctl daemon-reload && systemctl start <unit> = root. Верните 644 root:root." ""
         else
-            res PASS persistence PST-05 "systemd unit files not writable by non-root" "" "" ""
+            res PASS persistence PST-05 "Юнит-файлы systemd недоступны на запись не-root" "" "" ""
         fi
         local timers; timers=$(run systemctl list-timers --no-legend --no-pager | awk '{print $NF}' | grep -v '^$' | head -6 | tr '\n' '|')
-        res DIAG persistence PST-06 "Active systemd timers" "${timers:-none}" "Timers are a legitimate but easily abused persistence point." ""
+        res DIAG persistence PST-06 "Активные таймеры systemd" "${timers:-нет}" "Таймеры - легитимный, но удобный для злоупотреблений способ закрепления." ""
     fi
 
     # PAM integrity
@@ -1817,10 +1822,10 @@ check_persistence() {
         case "$oth" in 2|3|6|7) bad="$bad $f($p)" ;; esac
     done
     if [ -n "$(trim "$bad")" ]; then
-        res HIGH persistence PST-07 "PAM configuration writable by non-root" "$(trim "$bad")" \
-            "A single added pam_permit.so line disables every password. chmod go-w." ""
+        res HIGH persistence PST-07 "Конфигурация PAM доступна на запись не-root" "$(trim "$bad")" \
+            "Одна добавленная строка pam_permit.so отключает все пароли. chmod go-w." ""
     else
-        res PASS persistence PST-07 "PAM configuration not writable by non-root" "" "" ""
+        res PASS persistence PST-07 "Конфигурация PAM недоступна на запись не-root" "" "" ""
     fi
 
     # kernel modules autoload
@@ -1831,30 +1836,30 @@ check_persistence() {
         case "${oth: -1}" in 2|3|6|7) bad="$bad $d($oth)" ;; esac
     done
     if [ -n "$(trim "$bad")" ]; then
-        res MEDIUM persistence PST-08 "Kernel module config writable by non-root" "$(trim "$bad")" "" "chmod go-w." ""
+        res MEDIUM persistence PST-08 "Конфигурация модулей ядра доступна на запись не-root" "$(trim "$bad")" "" "chmod go-w." ""
     fi
     if have lsmod; then
         local mods; mods=$(run lsmod | awk 'NR>1{print $1}' | grep -icE '^(rootkit|diamorphine|reptile|jynx|azazel)' )
         if [ "${mods:-0}" -gt 0 ]; then
-            res CRITICAL persistence PST-09 "Known rootkit kernel module loaded" "" "Isolate the host and reimage." ""
+            res CRITICAL persistence PST-09 "Загружен модуль ядра известного руткита" "" "Изолируйте хост и переустановите систему." ""
         fi
     fi
 }
 
 check_logging() {
     section_on logging || return 0
-    hdr "LOGGING & AUDIT TRAIL"
+    hdr "ЖУРНАЛЫ И АУДИТ"
 
     if systemctl is-active --quiet auditd 2>/dev/null; then
         local rules; rules=$(run auditctl -l 2>/dev/null | grep -c '^ ')
         if [ "${rules:-0}" -gt 0 ]; then
-            res PASS logging LOG-01 "auditd running with $rules rule(s)" "" "" ""
+            res PASS logging LOG-01 "auditd работает, правил: $rules" "" "" ""
         else
-            res LOW logging LOG-01 "auditd running but no rules loaded" "Nothing is actually being audited." \
-                "Add rules for /etc/passwd, /etc/shadow, /etc/sudoers, privilege escalation and login config." ""
+            res LOW logging LOG-01 "auditd работает, но правила не загружены" "Фактически ничего не аудируется." \
+                "Добавьте правила для /etc/passwd, /etc/shadow, /etc/sudoers, повышения привилегий и настроек входа." ""
         fi
     else
-        res MEDIUM logging LOG-01 "auditd not running" "No syscall-level audit trail - incident reconstruction becomes guesswork." \
+        res MEDIUM logging LOG-01 "auditd не запущен" "Нет аудита на уровне системных вызовов - восстановление картины инцидента превращается в гадание." \
             "$(pkg_install_hint auditd audispd-plugins) && systemctl enable --now auditd" ""
     fi
 
@@ -1862,32 +1867,32 @@ check_logging() {
     local storage; storage=$(run systemctl show -p Storage --value journald 2>/dev/null)
     [ -z "$storage" ] && storage=$(grep -hE '^\s*Storage=' /etc/systemd/journald.conf /etc/systemd/journald.conf.d/*.conf 2>/dev/null | tail -1 | cut -d= -f2)
     case "$(printf '%s' "$storage" | tr 'A-Z' 'a-z')" in
-        persistent) res PASS logging LOG-02 "journald storage is persistent" "" "" "" ;;
-        *) res MEDIUM logging LOG-02 "journald storage is '${storage:-volatile}'" "Logs are lost on reboot - including the evidence of what happened." \
-            "Set Storage=persistent in /etc/systemd/journald.conf.d/ and create /var/log/journal." "" ;;
+        persistent) res PASS logging LOG-02 "Хранилище journald постоянное" "" "" "" ;;
+        *) res MEDIUM logging LOG-02 "Хранилище journald: '${storage:-volatile}'" "Журналы теряются при перезагрузке - вместе со следами произошедшего." \
+            "Задайте Storage=persistent в /etc/systemd/journald.conf.d/ и создайте /var/log/journal." "" ;;
     esac
 
     # remote logging
     if grep -qrE '^\s*[^#].*@\s*[0-9]' /etc/rsyslog.conf /etc/rsyslog.d/ 2>/dev/null; then
-        res PASS logging LOG-03 "Remote syslog forwarding configured" "" "" ""
+        res PASS logging LOG-03 "Пересылка syslog на удалённый сервер настроена" "" "" ""
     else
-        res LOW logging LOG-03 "No remote log forwarding" "A compromised host can erase its own local logs." \
-            "Forward to a remote collector (rsyslog omni, Vector, Loki) over TLS." ""
+        res LOW logging LOG-03 "Нет пересылки журналов на удалённый сервер" "Взломанный хост может стереть свои локальные журналы." \
+            "Пересылайте на удалённый сборщик (rsyslog omni, Vector, Loki) по TLS." ""
     fi
 
     # log rotation
     if [ -f /etc/logrotate.conf ]; then
-        res PASS logging LOG-04 "logrotate configured" "" "" ""
+        res PASS logging LOG-04 "logrotate настроен" "" "" ""
     else
-        res LOW logging LOG-04 "logrotate not installed" "Logs will grow until the disk fills." "$(pkg_install_hint logrotate)" ""
+        res LOW logging LOG-04 "logrotate не установлен" "Журналы будут расти, пока не заполнят диск." "$(pkg_install_hint logrotate)" ""
     fi
 
     # sudo/auth log presence
     if [ -f /var/log/auth.log ] || [ -f /var/log/secure ] || have journalctl; then
-        res PASS logging LOG-05 "Authentication events are being recorded" "" "" ""
+        res PASS logging LOG-05 "События аутентификации записываются" "" "" ""
     else
-        res MEDIUM logging LOG-05 "No readable authentication log" "Cannot verify login history at all." \
-            "Install rsyslog or enable journald persistent storage." ""
+        res MEDIUM logging LOG-05 "Нет читаемого журнала аутентификации" "Историю входов проверить невозможно." \
+            "Установите rsyslog или включите постоянное хранилище journald." ""
     fi
 }
 
@@ -1898,7 +1903,7 @@ mode_has_bits() {
 
 check_secrets() {
     section_on secrets || return 0
-    hdr "EXPOSED SECRETS"
+    hdr "ОТКРЫТЫЕ СЕКРЕТЫ"
     local scan_roots="/root /home /etc /srv /opt /var/www"
 
     # world-readable private keys: match on content, not on a *.pem name
@@ -1920,10 +1925,10 @@ $(find $scan_roots -xdev -maxdepth 5 -type f \
     -not -name '*.pub' 2>/dev/null | head -200)
 EOF
     if [ -n "$(trim "$keys")" ]; then
-        res HIGH secrets SEC-01 "Private key file(s) readable by everyone" "$(trim "$keys")" \
-            "chmod 600. If any of these ever had loose permissions, rotate the key pair." ""
+        res HIGH secrets SEC-01 "Файлы закрытых ключей читаемы всеми" "$(trim "$keys")" \
+            "chmod 600. Если у этих файлов когда-либо были слабые права, перевыпустите пару ключей." ""
     else
-        res PASS secrets SEC-01 "No world-readable private keys in common locations" "scanned *.pem/*.key/*.p12/id_* under $scan_roots" "" ""
+        res PASS secrets SEC-01 "В типовых местах нет закрытых ключей, читаемых всеми" "проверены *.pem/*.key/*.p12/id_* в $scan_roots" "" ""
     fi
 
     # credential dotfiles
@@ -1939,10 +1944,10 @@ EOF
         mode_has_bits "$p" 0044 && credfiles="$credfiles $f($p)"
     done
     if [ -n "$(trim "$credfiles")" ]; then
-        res HIGH secrets SEC-02 "Credential file readable by group or others" "$(trim "$credfiles")" \
-            "chmod 600 and rotate whatever token it holds." ""
+        res HIGH secrets SEC-02 "Файл с учётными данными читаем группой или остальными" "$(trim "$credfiles")" \
+            "chmod 600 и перевыпустите хранящийся в нём токен." ""
     else
-        res PASS secrets SEC-02 "Credential dotfiles are private" "" "" ""
+        res PASS secrets SEC-02 "Dot-файлы с учётными данными закрыты" "" "" ""
     fi
 
     # .env files with secrets, group/other readable
@@ -1958,19 +1963,19 @@ EOF
 $(find $scan_roots -xdev -maxdepth 4 -name '.env' -type f 2>/dev/null | head -25)
 EOF
     if [ -n "$(trim "$envs")" ]; then
-        res MEDIUM secrets SEC-03 ".env file(s) with secret-looking values, readable by group or others" "$(trim "$envs")" \
-            "chmod 600 and keep application config out of world-readable paths." ""
+        res MEDIUM secrets SEC-03 "Файлы .env с похожими на секреты значениями читаемы группой или остальными" "$(trim "$envs")" \
+            "chmod 600 и не держите конфигурацию приложений в общедоступных путях." ""
     else
-        res PASS secrets SEC-03 "No loose .env files detected" "" "" ""
+        res PASS secrets SEC-03 "Файлов .env со слабыми правами не найдено" "" "" ""
     fi
 
     # legacy r-commands
     local legacy; legacy=$(find / -xdev -maxdepth 4 \( -name 'shosts' -o -name 'shosts.equiv' -o -name 'hosts.equiv' -o -name '.rhosts' \) -type f 2>/dev/null | head -5)
     if [ -n "$legacy" ]; then
-        res HIGH secrets SEC-04 "Legacy r-command trust files present" "$(printf '%s' "$legacy" | tr '\n' '|')" \
-            "Delete them - they are an unauthenticated trust mechanism." ""
+        res HIGH secrets SEC-04 "Найдены файлы доверия устаревших r-команд" "$(printf '%s' "$legacy" | tr '\n' '|')" \
+            "Удалите их - это механизм доверия без аутентификации." ""
     else
-        res PASS secrets SEC-04 "No legacy host-trust files" "" "" ""
+        res PASS secrets SEC-04 "Устаревших файлов доверия хостам нет" "" "" ""
     fi
 
     # world-readable files containing a private key block under /etc
@@ -1981,15 +1986,15 @@ EOF
         mode_has_bits "$p" 0004 && leakbad="$leakbad $f($p)"
     done
     if [ -n "$(trim "$leakbad")" ]; then
-        res MEDIUM secrets SEC-05 "Private key block in a readable config file" "$(trim "$leakbad")" "Move to a secrets store or chmod 600." ""
+        res MEDIUM secrets SEC-05 "Блок закрытого ключа в читаемом конфигурационном файле" "$(trim "$leakbad")" "Перенесите в хранилище секретов или chmod 600." ""
     fi
 }
 
 check_certs() {
     section_on certs || return 0
-    hdr "CERTIFICATES"
+    hdr "СЕРТИФИКАТЫ"
     if ! have openssl; then
-        skip_check certs CRT-00 "openssl not installed"
+        skip_check certs CRT-00 "openssl не установлен"
         return 0
     fi
     local f cert ends expiry remaining days
@@ -2006,25 +2011,25 @@ check_certs() {
         checked=$((checked + 1))
         remaining=$((expiry - now))
         if [ "$remaining" -le 0 ]; then
-            expired+="${expired:+$'\n'}$f (expired: $ends)"
+            expired+="${expired:+$'\n'}$f (истёк: $ends)"
         elif [ "$remaining" -lt "$((CERT_WARN_DAYS * 86400))" ]; then
             days=$(((remaining + 86399) / 86400))
-            expiring+="${expiring:+$'\n'}$f ($days day(s) left)"
+            expiring+="${expiring:+$'\n'}$f (осталось дн.: $days)"
         fi
     done < <(find /etc/ssl /etc/letsencrypt /etc/nginx /etc/apache2 /etc/pki /etc/haproxy \
         -maxdepth 4 \( -path /etc/ssl/certs -o -path /etc/pki/ca-trust -o -path /etc/pki/tls/certs/ca-bundle.crt -o -path /etc/letsencrypt/archive \) -prune -o \
         \( -type f -o -type l \) \( -name '*.crt' -o -name '*.pem' -o -name '*.cer' \) -print0 2>/dev/null)
     if [ -n "$expired" ]; then
-        res MEDIUM certs CRT-01 "Expired end-entity certificate file(s) found" "$expired" \
-            "Check whether the listed files are in use. Renew and reload the affected service, then verify the certificate it presents." ""
+        res MEDIUM certs CRT-01 "Найдены просроченные конечные сертификаты" "$expired" \
+            "Проверьте, используются ли перечисленные файлы. Продлите сертификат, перезагрузите службу и проверьте, какой сертификат она отдаёт." ""
     elif [ -n "$expiring" ]; then
-        res MEDIUM certs CRT-01 "End-entity certificate file(s) expiring soon" "$expiring" \
-            "Check whether the listed files are in use and verify renewal before the expiry date." ""
+        res MEDIUM certs CRT-01 "Конечные сертификаты скоро истекают" "$expiring" \
+            "Проверьте, используются ли перечисленные файлы, и убедитесь, что продление пройдёт до истечения срока." ""
     elif [ "$checked" -eq 0 ]; then
-        skip_check certs CRT-01 "no readable end-entity certificates in inspected paths"
+        skip_check certs CRT-01 "в проверенных путях нет читаемых конечных сертификатов"
     else
-        res PASS certs CRT-01 "No expiry found in inspected end-entity certificates" \
-            "$checked certificate(s) checked, up to $CERT_WARN_DAYS days before expiry" "" ""
+        res PASS certs CRT-01 "У проверенных конечных сертификатов срок не истекает" \
+            "проверено сертификатов: $checked; порог предупреждения - $CERT_WARN_DAYS дн. до истечения" "" ""
     fi
 }
 
@@ -2042,7 +2047,7 @@ donut_svg() {
     [ "${SEV_COUNT[MEDIUM]}"  -gt 0 ] && data="$data ${SEV_COUNT[MEDIUM]}:#e6ba55"
     [ "${SEV_COUNT[LOW]}"     -gt 0 ] && data="$data ${SEV_COUNT[LOW]}:#75aeff"
 
-    printf '<svg class="donut" viewBox="3 3 36 36" role="img" aria-label="%d findings by severity">' "$total"
+    printf '<svg class="donut" viewBox="3 3 36 36" role="img" aria-label="находок по уровням: %d">' "$total"
     printf '<circle class="trk" cx="21" cy="21" r="15.9155"/>'
     if [ "$total" -gt 0 ]; then
         # each arc is shortened by GAP and centred in its slot, so neighbouring
@@ -2061,7 +2066,7 @@ donut_svg() {
             }'
     fi
     printf '<text class="dv" x="21" y="21.3">%d</text>' "$total"
-    printf '<text class="dl" x="21" y="25.3">FINDINGS</text></svg>'
+    printf '<text class="dl" x="21" y="25.3">НАХОДОК</text></svg>'
 }
 
 #  REDACT - mask account names and addresses, and omit sensitive diagnostics.
@@ -2091,10 +2096,12 @@ redact_str() {
 #  SCORING
 SCORE=0; GRADE=""; PENALTY=0; VERDICT=""; GRADE_NOTE=""
 
-plural() { # plural <count> <singular noun>  ->  "1 critical issue" / "3 critical issues"
-    if [ "$1" = "1" ]; then printf '%s %s' "$1" "$2"; else printf '%s %ss' "$1" "$2"; fi
+plural() { # plural <count> <one> <few> <many>  ->  "1 проблема" / "3 проблемы" / "5 проблем"
+    local m10=$(( $1 % 10 )) m100=$(( $1 % 100 ))
+    if [ "$m10" -eq 1 ] && [ "$m100" -ne 11 ]; then printf '%s %s' "$1" "$2"
+    elif [ "$m10" -ge 2 ] && [ "$m10" -le 4 ] && { [ "$m100" -lt 12 ] || [ "$m100" -gt 14 ]; }; then printf '%s %s' "$1" "$3"
+    else printf '%s %s' "$1" "$4"; fi
 }
-them_or_it() { [ "$1" = "1" ] && printf 'it' || printf 'them'; }
 
 compute_score() {
     # Coverage: only checks that produced a verdict count as coverage.
@@ -2126,15 +2133,15 @@ compute_score() {
 
     # a single critical caps the grade - a clean-looking box with a root backdoor is not a B
     if   [ "${SEV_COUNT[CRITICAL]}" -gt 0 ] && [[ "$GRADE" < "C" ]]; then
-        GRADE="C "; GRADE_NOTE="capped at C by ${SEV_COUNT[CRITICAL]} CRITICAL"
+        GRADE="C "; GRADE_NOTE="оценка ограничена C: критических находок - ${SEV_COUNT[CRITICAL]}"
     fi
 
     local c=${SEV_COUNT[CRITICAL]} h=${SEV_COUNT[HIGH]} m=${SEV_COUNT[MEDIUM]} l=${SEV_COUNT[LOW]}
-    if   [ "$c" -gt 0 ]; then VERDICT="$(plural "$c" 'critical issue') found - close $(them_or_it "$c") before anything else."
-    elif [ "$h" -gt 0 ]; then VERDICT="Nothing critical, but $(plural "$h" 'high-risk issue') to fix now."
-    elif [ "$m" -gt 0 ]; then VERDICT="No high-risk exposure, $(plural "$m" 'hardening item') still open."
-    elif [ "$l" -gt 0 ]; then VERDICT="Solid posture - only $(plural "$l" 'low-priority item') left."
-    else                      VERDICT="Nothing to fix. Only informational notes."
+    if   [ "$c" -gt 0 ]; then VERDICT="Найдено: $(plural "$c" 'критическая проблема' 'критические проблемы' 'критических проблем') - устраните в первую очередь."
+    elif [ "$h" -gt 0 ]; then VERDICT="Критических нет, но нужно исправить сейчас: $(plural "$h" 'проблема высокого риска' 'проблемы высокого риска' 'проблем высокого риска')."
+    elif [ "$m" -gt 0 ]; then VERDICT="Проблем высокого риска нет; осталось усилить защиту: $(plural "$m" 'пункт' 'пункта' 'пунктов')."
+    elif [ "$l" -gt 0 ]; then VERDICT="Защита в хорошем состоянии - осталось лишь: $(plural "$l" 'низкоприоритетное замечание' 'низкоприоритетных замечания' 'низкоприоритетных замечаний')."
+    else                      VERDICT="Исправлять нечего. Только информационные заметки."
     fi
 }
 
@@ -2186,25 +2193,25 @@ render_summary() {
     else col="$C_RED"; fi
 
     say ""
-    say "  ${C_BOLD}${HOSTN}${C_RESET} ${C_DIM}${OS_NAME} · kernel ${KERNEL} · ${VIRT} · ${PKG} · $([ "$IS_ROOT" = 1 ] && echo root || echo "uid $(id -u)")${C_RESET}"
-    say "  ${C_DIM}${AUDIT_TIME} · ${CHECKS_VERDICT} verdicts (${CHECKS_SKIP} skipped) · ${CHECKS_DIAGS} diagnostics · ${CHECKS_NOTES} notes · ${SECTIONS_LABEL}${C_RESET}"
-    printf '  Passed checks: %b%d%b/%d\n' "$C_GREEN" "${SEV_COUNT[PASS]}" "$C_RESET" "$CHECKS_TOTAL"
+    say "  ${C_BOLD}${HOSTN}${C_RESET} ${C_DIM}${OS_NAME} · ядро ${KERNEL} · ${VIRT} · ${PKG} · $([ "$IS_ROOT" = 1 ] && echo root || echo "uid $(id -u)")${C_RESET}"
+    say "  ${C_DIM}${AUDIT_TIME} · вердиктов: ${CHECKS_VERDICT} (пропущено: ${CHECKS_SKIP}) · диагностика: ${CHECKS_DIAGS} · заметок: ${CHECKS_NOTES} · ${SECTIONS_LABEL}${C_RESET}"
+    printf '  Пройдено проверок: %b%d%b/%d\n' "$C_GREEN" "${SEV_COUNT[PASS]}" "$C_RESET" "$CHECKS_TOTAL"
 
     say ""
-    printf '  %b%s%b  %b%3d/100%b  %bGRADE %s%b %b%s%b\n' "$col" "$(bar "$SCORE" 34)" "$C_RESET" \
+    printf '  %b%s%b  %b%3d/100%b  %bОЦЕНКА %s%b %b%s%b\n' "$col" "$(bar "$SCORE" 34)" "$C_RESET" \
         "$col" "$SCORE" "$C_RESET" "$col" "$(trim "$GRADE")" "$C_RESET" "$C_DIM" "$GRADE_NOTE" "$C_RESET"
-    printf '  %bCRIT%b %d  %bHIGH%b %d  %bMED%b %d  %bLOW%b %d  %bPASS%b %d  %bDIAG%b %d\n' \
+    printf '  %bКРИТ%b %d  %bВЫС%b %d  %bСРЕД%b %d  %bНИЗК%b %d  %bОК%b %d  %bДИАГ%b %d\n' \
         "$C_RED" "$C_RESET" "${SEV_COUNT[CRITICAL]}" \
         "$C_RED" "$C_RESET" "${SEV_COUNT[HIGH]}" \
         "$C_YELLOW" "$C_RESET" "${SEV_COUNT[MEDIUM]}" \
         "$C_BLUE" "$C_RESET" "${SEV_COUNT[LOW]}" \
         "$C_GREEN" "$C_RESET" "${SEV_COUNT[PASS]}" \
         "$C_CYAN" "$C_RESET" "${SEV_COUNT[DIAG]}"
-    say "  ${C_BOLD}VERDICT${C_RESET} ${col}${VERDICT}${C_RESET}"
+    say "  ${C_BOLD}ИТОГ${C_RESET} ${col}${VERDICT}${C_RESET}"
 
     # one compact facts line - capacity and exposure, never scored
     local facts="" d id val
-    for d in "SYS-04 disk" "SYS-05 mem" "SYS-06 load" "UPD-01 updates" "PRT-01 listeners"; do
+    for d in "SYS-04 диск" "SYS-05 память" "SYS-06 нагрузка" "UPD-01 обновления" "PRT-01 порты"; do
         id=${d%% *}; label=${d#* }
         val=$(detail_of "$id")
         [ -z "$val" ] && continue
@@ -2219,7 +2226,7 @@ render_summary() {
         case "${F_SEV[$idx]}" in CRITICAL|HIGH) : ;; *) continue ;; esac
         if [ "$shown" = "0" ]; then
             say ""
-            say "  ${C_BOLD}FIX FIRST${C_RESET} ${C_DIM}(CRITICAL and HIGH)${C_RESET}"
+            say "  ${C_BOLD}ИСПРАВИТЬ В ПЕРВУЮ ОЧЕРЕДЬ${C_RESET} ${C_DIM}(КРИТ и ВЫС)${C_RESET}"
         fi
         local c; c=$(sev_color "${F_SEV[$idx]}")
         printf '  %b%-5s%b %b%s%b %s\n' "$c" "${SEV_LABEL[${F_SEV[$idx]}]}" "$C_RESET" "$C_BOLD" "${F_ID[$idx]}" "$C_RESET" "${F_TITLE[$idx]}"
@@ -2228,10 +2235,10 @@ render_summary() {
     done < <(sorted_indices)
     if [ "$shown" = "0" ]; then
         say ""
-        say "  ${C_GREEN}Nothing critical or high.${C_RESET}"
+        say "  ${C_GREEN}Критических и высоких находок нет.${C_RESET}"
     fi
     local rest=$(( ${SEV_COUNT[MEDIUM]} + ${SEV_COUNT[LOW]} ))
-    [ "$rest" -gt 0 ] && say "  ${C_DIM}${rest} lower-priority item(s), all details and fixes in the report.${C_RESET}"
+    [ "$rest" -gt 0 ] && say "  ${C_DIM}Менее приоритетных пунктов: ${rest}; подробности и способы исправления - в отчёте.${C_RESET}"
     say ""
 }
 
@@ -2294,58 +2301,58 @@ html_escape() {
     printf '%s' "$s"
 }
 
-md_cell() { printf '%s' "$1" | tr '\n' ' ' | sed 's/|/\\|/g' | cut -c1-240; }
+md_cell() { local s; s=$(printf '%s' "$1" | tr '\n' ' ' | sed 's/|/\\|/g'); printf '%s' "${s:0:240}"; }
 
 render_md() {
     local out="$1" i
     {
-        printf '# NixSec Security Audit · v%s by %s\n\n' "$NIXSEC_VERSION" "$NIXSEC_AUTHOR"
+        printf '# Аудит безопасности NixSec · v%s, автор %s\n\n' "$NIXSEC_VERSION" "$NIXSEC_AUTHOR"
         if [ "$IS_ROOT" != 1 ]; then
-            printf '> **Limited coverage (UID %s).** %s\n\n' "$(id -u)" "$LIMITED_COVERAGE_NOTE"
+            printf '> **Ограниченный охват (UID %s).** %s\n\n' "$(id -u)" "$LIMITED_COVERAGE_NOTE"
         fi
         printf '| | |\n|---|---|\n'
-        printf '| Host | `%s` |\n' "$HOSTN"
-        printf '| OS | %s (kernel %s) |\n' "$OS_NAME" "$KERNEL"
-        printf '| Environment | %s, %s |\n' "$VIRT" "$PKG"
-        printf '| Audited | %s as %s |\n' "$AUDIT_TIME" "$([ "$IS_ROOT" = 1 ] && echo root || echo "uid $(id -u)")"
-        printf '| Checks | %d verdicts, %d skipped, %d diagnostics, %d notes |\n\n' "$CHECKS_VERDICT" "$CHECKS_SKIP" "$CHECKS_DIAGS" "$CHECKS_NOTES"
-        printf '## Score: **%d / 100** - grade **%s**\n\n' "$SCORE" "$(trim "$GRADE")"
+        printf '| Хост | `%s` |\n' "$HOSTN"
+        printf '| ОС | %s (ядро %s) |\n' "$OS_NAME" "$KERNEL"
+        printf '| Окружение | %s, %s |\n' "$VIRT" "$PKG"
+        printf '| Проверено | %s от имени %s |\n' "$AUDIT_TIME" "$([ "$IS_ROOT" = 1 ] && echo root || echo "uid $(id -u)")"
+        printf '| Проверки | вердиктов: %d, пропущено: %d, диагностика: %d, заметок: %d |\n\n' "$CHECKS_VERDICT" "$CHECKS_SKIP" "$CHECKS_DIAGS" "$CHECKS_NOTES"
+        printf '## Балл: **%d / 100** - оценка **%s**\n\n' "$SCORE" "$(trim "$GRADE")"
         printf '%s\n\n' "$VERDICT"
-        printf '| CRIT | HIGH | MED | LOW | PASS | INFO |\n|---|---|---|---|---|---|\n'
+        printf '| КРИТ | ВЫС | СРЕД | НИЗК | ОК | ИНФО |\n|---|---|---|---|---|---|\n'
         printf '| %d | %d | %d | %d | %d | %d |\n\n' \
             "${SEV_COUNT[CRITICAL]}" "${SEV_COUNT[HIGH]}" "${SEV_COUNT[MEDIUM]}" \
             "${SEV_COUNT[LOW]}" "${SEV_COUNT[PASS]}" "${SEV_COUNT[INFO]}"
-        printf '## Security findings\n\n'
-        printf '| ID | Severity | Finding | Detail |\n|---|---|---|---|\n'
+        printf '## Находки безопасности\n\n'
+        printf '| ID | Уровень | Находка | Подробности |\n|---|---|---|---|\n'
         while read -r i; do
             case "${F_SEV[$i]}" in CRITICAL|HIGH|MEDIUM|LOW) : ;; *) continue ;; esac
             printf '| %s | **%s** | %s | %s |\n' "${F_ID[$i]}" "${F_SEV[$i]}" \
                 "$(html_escape "${F_TITLE[$i]}")" "$(md_cell "${F_DETAIL[$i]}")"
         done < <(sorted_indices)
-        printf '\n## Remediation plan\n\n'
+        printf '\n## План устранения\n\n'
         while read -r i; do
             case "${F_SEV[$i]}" in CRITICAL|HIGH|MEDIUM|LOW) : ;; *) continue ;; esac
             printf '### %s %s - %s\n\n' "${F_SEV[$i]}" "${F_ID[$i]}" "${F_TITLE[$i]}"
             [ -n "${F_DETAIL[$i]}" ] && printf '```\n%s\n```\n' "$(printf '%s' "${F_DETAIL[$i]}" | head -8)"
-            [ -n "${F_FIX[$i]}" ] && printf '**Fix:** %s\n\n' "${F_FIX[$i]}"
+            [ -n "${F_FIX[$i]}" ] && printf '**Решение:** %s\n\n' "${F_FIX[$i]}"
         done < <(sorted_indices)
-        printf '## System diagnostics\n\n_No score impact - capacity and inventory._\n\n'
-        printf '| ID | Item | Value |\n|---|---|---|\n'
+        printf '## Диагностика системы\n\n_На балл не влияет - ресурсы и инвентаризация._\n\n'
+        printf '| ID | Параметр | Значение |\n|---|---|---|\n'
         while read -r i; do
             [ "${F_SEV[$i]}" = "DIAG" ] || continue
             printf '| %s | %s | %s |\n' "${F_ID[$i]}" "$(md_cell "${F_TITLE[$i]}")" "$(md_cell "${F_DETAIL[$i]}")"
         done < <(sorted_indices)
-        printf '\n## Informational\n\n'
+        printf '\n## Информация\n\n'
         while read -r i; do
             [ "${F_SEV[$i]}" = "INFO" ] || continue
-            printf -- '- `%s` %s - %s\n' "${F_ID[$i]}" "${F_TITLE[$i]}" "$(printf '%s' "${F_DETAIL[$i]}" | tr '\n' ' ' | cut -c1-160)"
+            printf -- '- `%s` %s - %s\n' "${F_ID[$i]}" "${F_TITLE[$i]}" "$(md_d=$(printf '%s' "${F_DETAIL[$i]}" | tr '\n' ' '); printf '%s' "${md_d:0:160}")"
         done < <(sorted_indices)
-        printf '\n## Passed checks (%d/%d)\n\n' "${SEV_COUNT[PASS]}" "$CHECKS_TOTAL"
+        printf '\n## Пройденные проверки (%d/%d)\n\n' "${SEV_COUNT[PASS]}" "$CHECKS_TOTAL"
         while read -r i; do
             [ "${F_SEV[$i]}" = "PASS" ] || continue
             printf -- '- `%s` %s\n' "${F_ID[$i]}" "${F_TITLE[$i]}"
         done < <(sorted_indices)
-        printf '\n---\n*Generated by NixSec %s - read-only audit, no system state modified.*\n' "$NIXSEC_VERSION"
+        printf '\n---\n*Создано NixSec %s - аудит только на чтение, состояние системы не менялось.*\n' "$NIXSEC_VERSION"
     } > "$out"
 }
 
@@ -2363,7 +2370,7 @@ render_html() {
     [ "${SEV_COUNT[CRITICAL]}" -gt 0 ] && vcolor="#f85149"
     {
 cat <<'HTML_HEAD'
-<!doctype html><html lang="en"><head><meta charset="utf-8">
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NixSec</title>
 <style>
@@ -2412,7 +2419,7 @@ pre{margin:8px 0 0;background:#010409;border:1px solid var(--line);border-radius
 padding:7px 9px;font-size:11.5px;white-space:pre-wrap;word-break:break-word;color:#adbac7;
 max-height:320px;overflow:auto}
 .fix{margin:8px 0 2px;font-size:12px;color:#7ee787}
-.fix::before{content:'FIX ';font-weight:700}
+.fix::before{content:'РЕШЕНИЕ: ';font-weight:700}
 footer{margin-top:22px;color:var(--dim);font-size:11px;border-top:1px solid var(--line);padding-top:10px}
 
 /* Report layout */
@@ -2481,72 +2488,72 @@ summary:focus-visible{outline:2px solid #9ec9ff;outline-offset:2px;border-radius
 
 </style></head><body><div class="wrap">
 HTML_HEAD
-        printf '<h1>NIXSEC</h1><div class="sub">LINUX SECURITY AUDIT · v%s by %s · %s</div>' \
+        printf '<h1>NIXSEC</h1><div class="sub">АУДИТ БЕЗОПАСНОСТИ LINUX · v%s, автор %s · %s</div>' \
             "$NIXSEC_VERSION" "$NIXSEC_AUTHOR" "$(html_escape "$AUDIT_TIME")"
         if [ "$IS_ROOT" != 1 ]; then
-            printf '<div class="coverage-warning"><strong>Limited coverage · non-root (UID %s)</strong><span>%s</span></div>' \
+            printf '<div class="coverage-warning"><strong>Ограниченный охват · без root (UID %s)</strong><span>%s</span></div>' \
                 "$(id -u)" "$(html_escape "$LIMITED_COVERAGE_NOTE")"
         fi
-        printf '<div class="grid"><div class="card overview"><h2 class="card-title">Findings by severity</h2>'
+        printf '<div class="grid"><div class="card overview"><h2 class="card-title">Находки по уровням</h2>'
         donut_svg
         printf '<div class="legend">'
-        printf '<span><i style="background:var(--crit)"></i>CRIT<b>%d</b></span>' "${SEV_COUNT[CRITICAL]}"
-        printf '<span><i style="background:var(--high)"></i>HIGH<b>%d</b></span>' "${SEV_COUNT[HIGH]}"
-        printf '<span><i style="background:var(--med)"></i>MED<b>%d</b></span>' "${SEV_COUNT[MEDIUM]}"
-        printf '<span><i style="background:var(--low)"></i>LOW<b>%d</b></span>' "${SEV_COUNT[LOW]}"
+        printf '<span><i style="background:var(--crit)"></i>КРИТ<b>%d</b></span>' "${SEV_COUNT[CRITICAL]}"
+        printf '<span><i style="background:var(--high)"></i>ВЫС<b>%d</b></span>' "${SEV_COUNT[HIGH]}"
+        printf '<span><i style="background:var(--med)"></i>СРЕД<b>%d</b></span>' "${SEV_COUNT[MEDIUM]}"
+        printf '<span><i style="background:var(--low)"></i>НИЗК<b>%d</b></span>' "${SEV_COUNT[LOW]}"
         printf '</div><div class="assessment">'
         if [ "$CHECKS_VERDICT" -gt 0 ]; then
-            printf '<div class="score-block"><span>Score</span><div><strong>%d</strong><small>/100</small></div></div>' "$SCORE"
+            printf '<div class="score-block"><span>Балл</span><div><strong>%d</strong><small>/100</small></div></div>' "$SCORE"
             local grade_color="$scolor"
             [ -z "$GRADE_NOTE" ] || grade_color="#f85149"
-            printf '<div class="grade-block" style="--grade-color:%s"><span>Grade</span><strong>%s</strong></div></div>' \
+            printf '<div class="grade-block" style="--grade-color:%s"><span>Оценка</span><strong>%s</strong></div></div>' \
                 "$grade_color" "$(html_escape "$(trim "$GRADE" | sed 's/-/−/')")"
             [ -z "$GRADE_NOTE" ] || printf '<div class="grade-note">%s</div>' "$(html_escape "$GRADE_NOTE")"
         else
-            printf '<p class="empty-state">No completed checks to score.</p></div>'
+            printf '<p class="empty-state">Нет завершённых проверок для оценки.</p></div>'
         fi
-        printf '</div><div class="card server"><h2 class="card-title">Server summary</h2>'
+        printf '</div><div class="card server"><h2 class="card-title">Сводка по серверу</h2>'
         local pports pmore
         if [ "$SOCKETS_COLLECTED" != 1 ]; then
-            pports="Unknown"
+            pports="Неизвестно"
             pmore=""
         else
             pports=$(awk 'NF {for(i=1;i<=NF && i<=6;i++) printf "%s%s", (i>1 ? " " : ""), $i}' <<<"$NON_LOOPBACK_PORTS")
-            pports="${pports:-None}"
+            pports="${pports:-Нет}"
             pmore=$(awk 'NF>6{print NF-6}' <<<"$NON_LOOPBACK_PORTS")
         fi
         printf '<dl class="fact-grid">'
-        printf '<div><dt>Host</dt><dd>%s · %s</dd></div>' "$(html_escape "$HOSTN")" "$([ "$IS_ROOT" = 1 ] && echo root || echo "uid $(id -u)")"
-        printf '<div><dt>OS</dt><dd>%s</dd></div>' "$(html_escape "$OS_NAME")"
-        printf '<div><dt>Kernel</dt><dd>%s</dd></div>' "$(html_escape "$KERNEL")"
-        printf '<div><dt>Environment</dt><dd>%s · %s</dd></div></dl>' "$(html_escape "$VIRT")" "$(html_escape "$PKG")"
-        printf '<h3>Resources</h3><dl class="fact-grid">'
+        printf '<div><dt>Хост</dt><dd>%s · %s</dd></div>' "$(html_escape "$HOSTN")" "$([ "$IS_ROOT" = 1 ] && echo root || echo "uid $(id -u)")"
+        printf '<div><dt>ОС</dt><dd>%s</dd></div>' "$(html_escape "$OS_NAME")"
+        printf '<div><dt>Ядро</dt><dd>%s</dd></div>' "$(html_escape "$KERNEL")"
+        printf '<div><dt>Окружение</dt><dd>%s · %s</dd></div></dl>' "$(html_escape "$VIRT")" "$(html_escape "$PKG")"
+        printf '<h3>Ресурсы</h3><dl class="fact-grid">'
         local disk memory load
         disk=$(detail_of SYS-04); memory=$(detail_of SYS-05); load=$(detail_of SYS-06)
-        printf '<div><dt>Disk /</dt><dd>%s</dd></div>' "$(html_escape "${disk:-Unknown}")"
-        printf '<div><dt>Memory</dt><dd>%s</dd></div>' "$(html_escape "${memory:-Unknown}")"
-        printf '<div><dt>Load</dt><dd>%s</dd></div></dl>' "$(html_escape "${load:-Unknown}")"
-        printf '<h3>Audit coverage</h3><dl class="fact-grid">'
+        printf '<div><dt>Диск /</dt><dd>%s</dd></div>' "$(html_escape "${disk:-Неизвестно}")"
+        printf '<div><dt>Память</dt><dd>%s</dd></div>' "$(html_escape "${memory:-Неизвестно}")"
+        printf '<div><dt>Нагрузка</dt><dd>%s</dd></div></dl>' "$(html_escape "${load:-Неизвестно}")"
+        printf '<h3>Охват аудита</h3><dl class="fact-grid">'
         if section_on updates && [ "${UPD_METHOD:-n/a}" != n/a ]; then
-            printf '<div><dt>Updates</dt><dd>%s upgradable / %s&nbsp;security</dd></div>' "${UPD_TOTAL:-0}" "${UPD_SECURITY:-0}"
+            printf '<div><dt>Обновления</dt><dd>доступно: %s / безопасности:&nbsp;%s</dd></div>' "${UPD_TOTAL:-0}" "${UPD_SECURITY:-0}"
         else
-            printf '<div><dt>Updates</dt><dd>Not assessed</dd></div>'
+            printf '<div><dt>Обновления</dt><dd>Не оценивалось</dd></div>'
         fi
-        printf '<div><dt>Coverage</dt><dd>%d verdicts · %d passed<br>%d skipped · %d diagnostics · %d notes</dd></div>' \
+        printf '<div><dt>Охват</dt><dd>вердиктов: %d · пройдено: %d<br>пропущено: %d · диагностика: %d · заметок: %d</dd></div>' \
             "$CHECKS_VERDICT" "${SEV_COUNT[PASS]}" "$CHECKS_SKIP" "$CHECKS_DIAGS" "$CHECKS_NOTES"
-        printf '<div><dt>Non-loopback listeners</dt><dd>%s%s</dd></div></dl>' "$(html_escape "$pports")" "$([ -n "$pmore" ] && printf '&nbsp;+%s&nbsp;more' "$pmore")"
+        printf '<div><dt>Порты вне loopback</dt><dd>%s%s</dd></div></dl>' "$(html_escape "$pports")" "$([ -n "$pmore" ] && printf '&nbsp;+ещё&nbsp;%s' "$pmore")"
         printf '<div class="verdict" style="--sc:%s">%s</div>' "$vcolor" "$(html_escape "$VERDICT")"
         printf '</div></div>'
 
         # ---------- findings: one collapsible row each ----------
-        printf '<h2 id="findings-title">Findings</h2><table class="findings-table" aria-labelledby="findings-title">'
+        printf '<h2 id="findings-title">Находки</h2><table class="findings-table" aria-labelledby="findings-title">'
         printf '<colgroup><col class="severity-col"><col class="id-col"><col></colgroup>'
-        printf '<thead><tr><th scope="col">Level</th><th scope="col">ID</th><th scope="col">Finding</th></tr></thead><tbody>'
+        printf '<thead><tr><th scope="col">Уровень</th><th scope="col">ID</th><th scope="col">Находка</th></tr></thead><tbody>'
         local rows=""
         while read -r i; do
             sev="${F_SEV[$i]}"
-            case "$sev" in CRITICAL) lbl="CRIT"; rows="C" ;; HIGH) lbl="HIGH"; rows="H" ;;
-                           MEDIUM) lbl="MED";  rows="M" ;; LOW)  lbl="LOW";  rows="L" ;;
+            case "$sev" in CRITICAL) lbl="КРИТ"; rows="C" ;; HIGH) lbl="ВЫС"; rows="H" ;;
+                           MEDIUM) lbl="СРЕД";  rows="M" ;; LOW)  lbl="НИЗК";  rows="L" ;;
                            *) continue ;; esac
             printf '<tr class="%s"><td class="s">%s</td><td class="id">%s</td><td><details><summary>%s</summary>' \
                 "$rows" "$lbl" "${F_ID[$i]}" "$(html_escape "${F_TITLE[$i]}")"
@@ -2555,43 +2562,43 @@ HTML_HEAD
             [ -n "${F_FIX[$i]}" ]    && printf '<div class="fix">%s</div>' "$(html_escape "${F_FIX[$i]}")"
             printf '</details></td></tr>'
         done < <(sorted_indices)
-        [ -n "$rows" ] || printf '<tr><td colspan="3" class="empty-state">No findings in the completed checks.</td></tr>'
+        [ -n "$rows" ] || printf '<tr><td colspan="3" class="empty-state">В завершённых проверках находок нет.</td></tr>'
         printf '</tbody></table>'
 
-        printf '<h2>More</h2>'
+        printf '<h2>Дополнительно</h2>'
         local group kind title details
         for group in DIAG INFO PASS; do
             [ "$group" = PASS ] || [ "${SEV_COUNT[$group]}" -gt 0 ] || continue
             case "$group" in
-                DIAG) kind=diagnostics; title="System diagnostics" ;;
-                INFO) kind=notes; title="Informational" ;;
-                PASS) kind=passed; title="Passed checks" ;;
+                DIAG) kind=diagnostics; title="Диагностика системы" ;;
+                INFO) kind=notes; title="Информация" ;;
+                PASS) kind=passed; title="Пройденные проверки" ;;
             esac
             printf '<details class="more-panel"><summary><b>%s</b> ' "$title"
             if [ "$group" = PASS ]; then
-                printf '<span class="meta" title="Passed out of verdicts plus skipped checks">(<strong class="pass-count">%d</strong>/%d)</span>' \
+                printf '<span class="meta" title="Пройдено из числа вердиктов и пропущенных проверок">(<strong class="pass-count">%d</strong>/%d)</span>' \
                     "${SEV_COUNT[PASS]}" "$CHECKS_TOTAL"
             else
                 printf '<span class="meta">(%d)</span>' "${SEV_COUNT[$group]}"
             fi
             printf '</summary><ul class="more-list %s">' "$kind"
             if [ "$group" = PASS ] && [ "${SEV_COUNT[PASS]}" -eq 0 ]; then
-                printf '<li class="empty-state">No checks passed in this run.</li>'
+                printf '<li class="empty-state">В этом запуске нет пройденных проверок.</li>'
             fi
             while read -r i; do
                 [ -n "$i" ] && [ "${F_SEV[$i]}" = "$group" ] || continue
                 details="${F_DETAIL[$i]}"
                 if [ "${F_ID[$i]}" = PRT-02 ]; then
                     printf '<li class="socket-details"><details><summary>%s</summary>' "$(html_escape "${F_TITLE[$i]}")"
-                    printf '<div class="inventory-scroll"><table class="socket-table"><thead><tr><th>Protocol</th><th>Local address</th><th>Bind</th><th>Process</th></tr></thead><tbody>'
+                    printf '<div class="inventory-scroll"><table class="socket-table"><thead><tr><th>Протокол</th><th>Локальный адрес</th><th>Привязка</th><th>Процесс</th></tr></thead><tbody>'
                     local proto address binding process
                     while IFS=$'\t' read -r proto address binding process; do
                         [ -n "$proto" ] || continue
                         case "$binding" in
-                            PUBLIC) binding=Wildcard ;;
+                            PUBLIC) binding="Все адреса" ;;
                             LOCAL) binding=Loopback ;;
                             LINK) binding=Link-local ;;
-                            BIND) binding=Specific ;;
+                            BIND) binding="Конкретный" ;;
                         esac
                         printf '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' \
                             "$(html_escape "$proto")" "$(html_escape "$address")" "$binding" "$(html_escape "$process")"
@@ -2617,7 +2624,7 @@ HTML_HEAD
             printf '</ul></details>'
         done
         if [ "$CHECKS_SKIP" -gt 0 ]; then
-            printf '<details class="more-panel"><summary><b>Skipped checks</b> <span class="meta">(%d)</span></summary><ul class="more-list skipped">' "$CHECKS_SKIP"
+            printf '<details class="more-panel"><summary><b>Пропущенные проверки</b> <span class="meta">(%d)</span></summary><ul class="more-list skipped">' "$CHECKS_SKIP"
             local entry check
             for entry in "${SKIP_LOG[@]}"; do
                 check="${entry%%: *}"
@@ -2627,7 +2634,7 @@ HTML_HEAD
             printf '</ul></details>'
         fi
 
-        printf '<footer>NixSec %s · read-only · %s · %s · %s · %d verdicts · score %d/100</footer>' \
+        printf '<footer>NixSec %s · только чтение · %s · %s · %s · вердиктов: %d · балл %d/100</footer>' \
             "$NIXSEC_VERSION" "$(html_escape "$VIRT")" "$(html_escape "$PKG")" \
             "$([ "$IS_ROOT" = 1 ] && echo root || echo "uid $(id -u)")" "$CHECKS_VERDICT" "$SCORE"
         printf '</div></body></html>\n'
@@ -2636,51 +2643,51 @@ HTML_HEAD
 
 #  MAIN
 ALL_SECTIONS="system updates ssh firewall mac users network ports docker fs persistence logging secrets certs"
-SECTIONS_LABEL="full"
+SECTIONS_LABEL="полный"
 
 usage() {
     cat <<'NIXSEC_USAGE'
-NixSec - Linux security quick audit (read-only)
+NixSec - быстрый аудит безопасности Linux (только чтение)
 
-SYNOPSIS
-  ./NixSec.sh [options]
+ИСПОЛЬЗОВАНИЕ
+  ./NixSec.sh [параметры]
 
-MODES
-  (no options)          full audit, terminal report + report files
-  --quick               ~25 highest-signal checks only (fast, safe in prod)
-  --section LIST        only these sections (comma separated)
-  --list                print available sections and exit
-  --remote USER@HOST    copy self over SSH, audit the remote host, pull reports back
-  --ssh-from IP         evaluate SSH Match rules for a client IP (default: loopback)
-  --ssh-local IP        destination address for SSH policy evaluation
-  --ssh-port PORT       destination port for SSH policy evaluation
-  --cve-data FILE       evaluate local Debian Security Tracker JSON or Ubuntu OVAL XML
-                        on the audited host (optional, no downloads)
+РЕЖИМЫ
+  (без параметров)      полный аудит: отчёт в терминале + файлы отчётов
+  --quick               только ~25 самых показательных проверок (быстро, безопасно на проде)
+  --section LIST        только указанные разделы (через запятую)
+  --list                показать доступные разделы и выйти
+  --remote USER@HOST    передать скрипт по SSH, проверить удалённый хост, забрать отчёты
+  --ssh-from IP         оценить правила SSH Match для IP клиента (по умолчанию loopback)
+  --ssh-local IP        адрес назначения для оценки политики SSH
+  --ssh-port PORT       порт назначения для оценки политики SSH
+  --cve-data FILE       оценить локальный JSON Debian Security Tracker или Ubuntu OVAL XML
+                        на проверяемом хосте (необязательно, без загрузок из сети)
 
-OUTPUT
-  -o, --out DIR         report directory
-                        default: $NIXSEC_OUT or ~/.local/share/nixsec
-                        (nothing is written next to the script or into the cwd)
-      --no-save         terminal output only, write no files
-      --json PATH       write the JSON report to an explicit path
-      --md PATH         write the Markdown report to an explicit path
-      --html PATH       write the HTML report to an explicit path
-      --latest NAME     also write NAME.{json,md,html} next to the reports
-                        (stable "always the newest" copy for dashboards)
-      --no-color        turn colour off (for piping into a log)
-      --redact          mask account names and IPs, omit sensitive details in
-                        terminal output and report files
-  -q, --quiet           findings are not streamed, only the summary
+ВЫВОД
+  -o, --out DIR         каталог отчётов
+                        по умолчанию: $NIXSEC_OUT или ~/.local/share/nixsec
+                        (рядом со скриптом и в текущий каталог ничего не пишется)
+      --no-save         только вывод в терминал, файлы не создаются
+      --json PATH       записать JSON-отчёт по указанному пути
+      --md PATH         записать Markdown-отчёт по указанному пути
+      --html PATH       записать HTML-отчёт по указанному пути
+      --latest NAME     писать отчёты как NAME.{json,md,html} в каталоге отчётов
+                        (постоянное имя «всегда самый свежий» для дашбордов)
+      --no-color        отключить цвет (для перенаправления в журнал)
+      --redact          скрыть имена учётных записей и IP, убрать чувствительные
+                        подробности из терминала и файлов отчётов
+  -q, --quiet           не выводить находки по ходу, только сводку
 
-EXIT CODES
-  0 no HIGH or CRITICAL       1 HIGH found     2 CRITICAL found     3 usage error
+КОДЫ ВЫХОДА
+  0 нет HIGH и CRITICAL       1 есть HIGH     2 есть CRITICAL     3 ошибка параметров
 
-SECTIONS
+РАЗДЕЛЫ
 NIXSEC_USAGE
     echo "  ${ALL_SECTIONS}"
     echo
-    echo "Default report directory: $(default_out_dir)"
-    echo "Version ${NIXSEC_VERSION}"
+    echo "Каталог отчётов по умолчанию: $(default_out_dir)"
+    echo "Версия ${NIXSEC_VERSION}"
 }
 
 # Reports never land next to the script or in the current directory:
@@ -2713,31 +2720,31 @@ parse_args() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --quick) QUICK=1; shift ;;
-            --section) SECTIONS_ENABLED="${2:-}" || { echo "--section needs a value" >&2; exit 3; }; shift 2 ;;
+            --section) SECTIONS_ENABLED="${2:-}" || { echo "для --section нужно значение" >&2; exit 3; }; shift 2 ;;
             --list) echo "$ALL_SECTIONS" | tr ' ' '\n'; exit 0 ;;
-            --remote) REMOTE="${2:-}" || { echo "--remote needs USER@HOST" >&2; exit 3; }; shift 2 ;;
-            -o|--out) [ $# -ge 2 ] || { echo "$1 needs a directory" >&2; exit 3; }; OUT_DIR="$2"; shift 2 ;;
-            --json) [ $# -ge 2 ] || { echo "--json needs a path" >&2; exit 3; }; JSON_PATH="$2"; shift 2 ;;
-            --md) [ $# -ge 2 ] || { echo "--md needs a path" >&2; exit 3; }; MD_PATH="$2"; shift 2 ;;
-            --html) [ $# -ge 2 ] || { echo "--html needs a path" >&2; exit 3; }; HTML_PATH="$2"; shift 2 ;;
-            --latest) [ $# -ge 2 ] || { echo "--latest needs a name" >&2; exit 3; }; LATEST="$2"; shift 2 ;;
+            --remote) REMOTE="${2:-}" || { echo "для --remote нужен USER@HOST" >&2; exit 3; }; shift 2 ;;
+            -o|--out) [ $# -ge 2 ] || { echo "для $1 нужен каталог" >&2; exit 3; }; OUT_DIR="$2"; shift 2 ;;
+            --json) [ $# -ge 2 ] || { echo "для --json нужен путь" >&2; exit 3; }; JSON_PATH="$2"; shift 2 ;;
+            --md) [ $# -ge 2 ] || { echo "для --md нужен путь" >&2; exit 3; }; MD_PATH="$2"; shift 2 ;;
+            --html) [ $# -ge 2 ] || { echo "для --html нужен путь" >&2; exit 3; }; HTML_PATH="$2"; shift 2 ;;
+            --latest) [ $# -ge 2 ] || { echo "для --latest нужно имя" >&2; exit 3; }; LATEST="$2"; shift 2 ;;
             --no-save) NO_SAVE=1; shift ;;
             --redact) REDACT=1; shift ;;
             --no-color) NO_COLOR=1; shift ;;
             -q|--quiet) QUIET=1; shift ;;
             --ssh-from|--ssh-local)
-                [ $# -ge 2 ] && [[ "$2" =~ ^[0-9A-Fa-f:.]+$ ]] || { echo "Invalid address for $1" >&2; exit 3; }
+                [ $# -ge 2 ] && [[ "$2" =~ ^[0-9A-Fa-f:.]+$ ]] || { echo "Неверный адрес для $1" >&2; exit 3; }
                 if [ "$1" = --ssh-from ]; then SSH_FROM="$2"; else SSH_LOCAL="$2"; fi
                 shift 2 ;;
             --ssh-port)
-                [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]{1,5}$ ]] && (( 10#$2 > 0 && 10#$2 <= 65535 )) || { echo "Invalid SSH port" >&2; exit 3; }
+                [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]{1,5}$ ]] && (( 10#$2 > 0 && 10#$2 <= 65535 )) || { echo "Неверный порт SSH" >&2; exit 3; }
                 SSH_PORT=$((10#$2)); shift 2 ;;
             --cve-data)
-                [ $# -ge 2 ] && [ -n "$2" ] || { echo "--cve-data needs a local vendor data file" >&2; exit 3; }
+                [ $# -ge 2 ] && [ -n "$2" ] || { echo "для --cve-data нужен локальный файл данных вендора" >&2; exit 3; }
                 CVE_DATA="$2"; shift 2 ;;
             -h|--help) usage; exit 0 ;;
             -v|--version) echo "NixSec $NIXSEC_VERSION"; exit 0 ;;
-            *) printf 'unknown option: %s\n\n' "$1" >&2; usage >&2; exit 3 ;;
+            *) printf 'неизвестный параметр: %s\n\n' "$1" >&2; usage >&2; exit 3 ;;
         esac
     done
 }
@@ -2745,15 +2752,15 @@ parse_args() {
 # Evaluate explicitly supplied, trusted vendor data. No network requests.
 check_advisories() {
     [ -n "$CVE_DATA" ] || return 0
-    hdr "VENDOR ADVISORIES"
+    hdr "БЮЛЛЕТЕНИ ВЕНДОРА"
     local result status tmp
     if [ ! -f "$CVE_DATA" ] || [ ! -r "$CVE_DATA" ] || ! have python3; then
-        skip_check updates CVE-01 "need a readable vendor data file and python3"
+        skip_check updates CVE-01 "нужны читаемый файл данных вендора и python3"
         return
     fi
     case "$OS_ID" in
         debian)
-            result=$(python3 - "$CVE_DATA" "$OS_CODENAME" <<'DEBIAN_TRACKER'
+            result=$(PYTHONIOENCODING=utf-8 python3 - "$CVE_DATA" "$OS_CODENAME" <<'DEBIAN_TRACKER'
 import functools
 import json
 import subprocess
@@ -2767,7 +2774,7 @@ if not release or not any(
     release in entry.get("releases", {})
     for package in tracker.values() for entry in package.values()
 ):
-    raise SystemExit("release absent in data")
+    raise SystemExit("релиз отсутствует в данных")
 
 @functools.lru_cache(maxsize=None)
 def older(installed, fixed):
@@ -2798,31 +2805,31 @@ for name, version in sorted(packages):
             urgency = record.get("urgency", "unknown")
             if record["status"] == "open" and urgency == "unimportant":
                 continue
-            findings.append(f"{cve} | {name} {version} | {urgency} | fixed: {fixed or 'not listed'}")
+            findings.append(f"{cve} | {name} {version} | {urgency} | исправлено в: {fixed or 'не указано'}")
         elif not fixed:
             unknown += 1
 
 stamp = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).strftime("%Y-%m-%d UTC")
-print(f"Debian {release}; input file modified {stamp}; {len(packages)} source package versions; "
-      f"{len(findings)} matches; {unknown} advisory records without a usable release result")
+print(f"Debian {release}; файл данных изменён {stamp}; версий исходных пакетов: {len(packages)}; "
+      f"совпадений: {len(findings)}; записей без пригодного результата для релиза: {unknown}")
 print("\n".join(findings))
 DEBIAN_TRACKER
             ); status=$? ;;
         ubuntu)
             if ! have oscap; then
-                skip_check updates CVE-01 "Ubuntu OVAL evaluation needs OpenSCAP (oscap)"
+                skip_check updates CVE-01 "для оценки Ubuntu OVAL нужен OpenSCAP (oscap)"
                 return
             fi
             if ! tmp=$(mktemp -d); then
-                skip_check updates CVE-01 "cannot create temporary OVAL result directory"
+                skip_check updates CVE-01 "не удалось создать временный каталог для результатов OVAL"
                 return
             fi
             if ! oscap oval eval --results "$tmp/result.xml" "$CVE_DATA" >/dev/null 2>&1; then
                 rm -rf -- "$tmp"
-                skip_check updates CVE-01 "OpenSCAP could not evaluate the supplied OVAL data"
+                skip_check updates CVE-01 "OpenSCAP не смог обработать переданные данные OVAL"
                 return
             fi
-            result=$(python3 - "$CVE_DATA" "$tmp/result.xml" "$OS_CODENAME" <<'UBUNTU_OVAL'
+            result=$(PYTHONIOENCODING=utf-8 python3 - "$CVE_DATA" "$tmp/result.xml" "$OS_CODENAME" <<'UBUNTU_OVAL'
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -2832,11 +2839,11 @@ data, result, release = sys.argv[1:]
 definitions = ET.parse(data).getroot()
 generator = " ".join(node.text or "" for node in definitions.findall(".//{*}product_name"))
 if not release or not re.search(r"ubuntu|canonical", generator, re.I):
-    raise SystemExit("not recognised as Ubuntu vendor data")
+    raise SystemExit("данные не распознаны как данные вендора Ubuntu")
 
 results = ET.parse(result).getroot().find("./{*}results")
 if results is None:
-    raise SystemExit("no OVAL results")
+    raise SystemExit("нет результатов OVAL")
 labels = {}
 for node in definitions.findall("./{*}definitions/{*}definition"):
     refs = [ref.get("ref_id", "") for ref in node.findall("./{*}metadata/{*}reference")]
@@ -2848,20 +2855,20 @@ for node in results.findall(".//{*}system/{*}definitions/{*}definition"):
         positive.append(f"{key} | {labels.get(key, '')}")
     elif node.get("result") not in {"false", "not applicable"}:
         inconclusive += 1
-print(f"Ubuntu {release}; {len(positive)} OVAL definitions true; {inconclusive} inconclusive definitions")
+print(f"Ubuntu {release}; сработавших определений OVAL: {len(positive)}; неопределённых: {inconclusive}")
 print("\n".join(positive))
 UBUNTU_OVAL
             ); status=$?
             rm -rf -- "$tmp" ;;
         *)
-            skip_check updates CVE-01 "offline vendor data evaluation supports Debian and Ubuntu"
+            skip_check updates CVE-01 "офлайн-оценка данных вендора поддерживает только Debian и Ubuntu"
             return ;;
     esac
     if [ "$status" -ne 0 ] || [ -z "$result" ]; then
-        skip_check updates CVE-01 "invalid vendor data or evaluation failed"
+        skip_check updates CVE-01 "неверные данные вендора или сбой оценки"
     else
-        res DIAG updates CVE-01 "Vendor advisory evaluation (supplied data)" "$result" \
-            "Verify the feed date and release. Coverage is limited to the supplied vendor data and the installed packages evaluated." ""
+        res DIAG updates CVE-01 "Оценка по бюллетеням вендора (переданные данные)" "$result" \
+            "Проверьте дату и релиз данных. Охват ограничен переданными данными вендора и проверенными установленными пакетами." ""
     fi
 }
 
@@ -2872,9 +2879,9 @@ run_all_checks() {
 
     if [ "$QUICK" = "1" ]; then
         SECTIONS_ENABLED="system updates ssh firewall mac users ports"
-        SECTIONS_LABEL="quick"
+        SECTIONS_LABEL="быстрый"
     else
-        if [ "$SECTIONS_ENABLED" = "*" ]; then SECTIONS_LABEL="full"; else SECTIONS_LABEL="custom"; fi
+        if [ "$SECTIONS_ENABLED" = "*" ]; then SECTIONS_LABEL="полный"; else SECTIONS_LABEL="выборочный"; fi
     fi
 
     check_system; check_updates; check_ssh; check_firewall; check_mac
@@ -2887,7 +2894,7 @@ main() {
     parse_args "$@"
     umask 077
     if [ -n "$REMOTE" ] && [ -n "$CVE_DATA" ]; then
-        printf '%s\n' 'For offline CVE evaluation, run NixSec directly on the target with its local vendor data file.' >&2
+        printf '%s\n' 'Для офлайн-оценки CVE запускайте NixSec прямо на целевом хосте с его локальным файлом данных вендора.' >&2
         return 3
     fi
 
@@ -2896,11 +2903,11 @@ main() {
         local rid; rid=$(date +%Y%m%d_%H%M%S)
         local rdir
         if ! rdir=$(ssh -o BatchMode=yes -o ConnectTimeout=12 -- "$REMOTE" "mktemp -d /tmp/nixsec.XXXXXXXX"); then
-            printf '%s\n' 'Could not create a private report directory on the SSH target.' >&2
+            printf '%s\n' 'Не удалось создать закрытый каталог отчётов на удалённом хосте.' >&2
             return 3
         fi
         if ! [[ "$rdir" =~ ^/tmp/nixsec\.[a-zA-Z0-9]{8}$ ]]; then
-            printf '%s\n' 'SSH target did not return a valid private report directory.' >&2
+            printf '%s\n' 'Удалённый хост вернул некорректный путь каталога отчётов.' >&2
             return 3
         fi
         local local_args="--no-save --out /tmp"
@@ -2913,20 +2920,20 @@ main() {
         [ "$REDACT" = "1" ] && local_args="$local_args --redact"
         local target="$REMOTE"
         [ "$REDACT" != 1 ] || target="remote-host"
-        say "${C_BOLD}NixSec${C_RESET} auditing ${C_BOLD}$target${C_RESET} ..."
+        say "${C_BOLD}NixSec${C_RESET} проверяет ${C_BOLD}$target${C_RESET} ..."
         # shellcheck disable=SC2086
         ssh -o BatchMode=yes -o ConnectTimeout=12 -- "$REMOTE" "bash -s -- $local_args --json $rdir/report.json --md $rdir/report.md --html $rdir/report.html" < "$SELF_PATH"
         local rc=$?
         OUT_DIR="${OUT_DIR:-$(default_out_dir)}"
         if ! ensure_dir "$OUT_DIR"; then
             ssh -o BatchMode=yes -- "$REMOTE" "rm -rf -- $rdir" >/dev/null 2>&1
-            say "  ${C_YELLOW}cannot write $OUT_DIR - reports not saved${C_RESET}"
+            say "  ${C_YELLOW}нет записи в $OUT_DIR - отчёты не сохранены${C_RESET}"
             return $rc
         fi
         local base; base="nixsec-$(printf '%s' "$target" | tr '@:' '_-')-$rid"
         for ext in json md html; do
             if ssh -o BatchMode=yes -- "$REMOTE" "cat $rdir/report.$ext" > "$OUT_DIR/$base.$ext" 2>/dev/null && [ -s "$OUT_DIR/$base.$ext" ]; then
-                say "  saved ${C_CYAN}$OUT_DIR/$base.$ext${C_RESET}"
+                say "  сохранено ${C_CYAN}$OUT_DIR/$base.$ext${C_RESET}"
             else
                 rm -f "$OUT_DIR/$base.$ext"
             fi
@@ -2944,7 +2951,7 @@ main() {
 
     render_banner
     if [ "$EUID" -ne 0 ]; then
-        printf '%b[WARNING]%b %s\n\n' "$C_YELLOW$C_BOLD" "$C_RESET" "$LIMITED_COVERAGE_NOTE"
+        printf '%b[ВНИМАНИЕ]%b %s\n\n' "$C_YELLOW$C_BOLD" "$C_RESET" "$LIMITED_COVERAGE_NOTE"
     fi
 
     [ "$REDACT" != 1 ] || redact_build_map
@@ -2965,7 +2972,7 @@ main() {
     if [ "$NO_SAVE" != "1" ]; then
         OUT_DIR="${OUT_DIR:-$(default_out_dir)}"
         if ! ensure_dir "$OUT_DIR"; then
-            say "  ${C_YELLOW}cannot write $OUT_DIR - use -o DIR or --no-save${C_RESET}"
+            say "  ${C_YELLOW}нет записи в $OUT_DIR - используйте -o DIR или --no-save${C_RESET}"
             OUT_DIR=""
         fi
     fi
@@ -2983,7 +2990,7 @@ main() {
     if [ -n "$MD_PATH" ];  then render_md "$MD_PATH"   && wrote="$wrote $MD_PATH"; fi
     if [ -n "$HTML_PATH" ]; then render_html "$HTML_PATH" && wrote="$wrote $HTML_PATH"; fi
     if [ -n "$wrote" ]; then
-        say "  ${C_BOLD}reports${C_RESET}$wrote"
+        say "  ${C_BOLD}отчёты${C_RESET}$wrote"
         say ""
     fi
 
