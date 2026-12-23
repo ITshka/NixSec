@@ -34,17 +34,17 @@ NixSec работает на Linux VPS, виртуальных машинах, �
 Скачайте скрипт на Linux-хост, который нужно проверить, просмотрите его и запустите:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ITshka/NixSec/ru/NixSec.sh -o NixSec.sh
+curl -fsSL https://raw.githubusercontent.com/ITshka/NixSec/main/NixSec.sh -o NixSec.sh
 sudo bash NixSec.sh --out ./nixsec-report
 ```
 
 Запуск одной командой, без предварительного просмотра:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ITshka/NixSec/ru/NixSec.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/ITshka/NixSec/main/NixSec.sh | sudo bash
 ```
 
-Эта команда выполняет текущую версию скрипта из ветки `ru` от имени root. Отчёты попадают в каталог по умолчанию, обычно `/root/.local/share/nixsec` при запуске через `sudo`. Фактические пути выводятся в терминал.
+Эта команда выполняет текущую версию скрипта из ветки `main` от имени root. Отчёты попадают в каталог по умолчанию, обычно `/root/.local/share/nixsec` при запуске через `sudo`. Фактические пути выводятся в терминал.
 
 Требуется **Bash 4.4+**. Для инвентаризации сокетов установите `iproute2`. Права root открывают защищённые проверки: чтение метаданных локальных паролей и просмотр действующих прав sudo. Без root терминал и отчёт показывают предупреждение об ограниченном охвате и перечисляют пропущенные проверки.
 
