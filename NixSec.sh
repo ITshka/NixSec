@@ -1836,7 +1836,7 @@ check_persistence() {
         case "${oth: -1}" in 2|3|6|7) bad="$bad $d($oth)" ;; esac
     done
     if [ -n "$(trim "$bad")" ]; then
-        res MEDIUM persistence PST-08 "Конфигурация модулей ядра доступна на запись не-root" "$(trim "$bad")" "" "chmod go-w." ""
+        res MEDIUM persistence PST-08 "Конфигурация модулей ядра доступна на запись не-root" "$(trim "$bad")" "chmod go-w." ""
     fi
     if have lsmod; then
         local mods; mods=$(run lsmod | awk 'NR>1{print $1}' | grep -icE '^(rootkit|diamorphine|reptile|jynx|azazel)' )
