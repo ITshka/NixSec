@@ -1,114 +1,124 @@
-# NixSec
+# NixSec (русская версия)
 
-**A read-only Linux security baseline audit for a single host.**
+**Базовый аудит безопасности Linux для одного хоста в режиме «только чтение».**
 
-Run one Bash script to see who can administer a server, how SSH is configured, which services are listening, and what needs attention first. NixSec prints a terminal summary and writes standalone HTML, Markdown, and JSON reports.
+Один Bash-скрипт показывает, кто может администрировать сервер, как настроен SSH, какие службы слушают сеть и что нужно исправить в первую очередь. NixSec выводит сводку в терминал и сохраняет автономные отчёты в HTML, Markdown и JSON.
 
-Built by **clevergod**.
+> Это русский перевод проекта [cleverg0d/NixSec](https://github.com/cleverg0d/NixSec).
+> Автор оригинала — **clevergod**. Перевод и доработки — **ITshka Creative Group**.
+> Переведены вывод в терминале, HTML- и Markdown-отчёты, справка и сообщения об ошибках. Ключи и уровни в JSON оставлены английскими, чтобы не ломать автоматическую обработку.
 
-## Contents
+## Содержание
 
-- [Who it is for](#who-it-is-for)
-- [Quick start](#quick-start)
-- [What it checks](#what-it-checks)
-- [Reports and coverage](#reports-and-coverage)
-- [Usage examples](#usage-examples)
-- [Optional CVE checks](#optional-cve-checks)
-- [License](#license)
+- [Для кого](#для-кого)
+- [Быстрый старт](#быстрый-старт)
+- [Что проверяется](#что-проверяется)
+- [Отчёты и охват](#отчёты-и-охват)
+- [Примеры использования](#примеры-использования)
+- [Необязательные проверки CVE](#необязательные-проверки-cve)
+- [Отличия от оригинала](#отличия-от-оригинала)
+- [Лицензия](#лицензия)
 
-## Who it is for
+## Для кого
 
-| Audience | When to use NixSec |
+| Аудитория | Когда использовать NixSec |
 | --- | --- |
-| System administrators and DevOps | Review a new VPS, check a host after configuration changes, or build a remediation list. |
-| Developers who run Linux services | Check how SSH, listening services, and privileged access are configured on a deployment host. |
-| Security engineers | Collect local evidence for a baseline review and hand off findings with remediation guidance. |
+| Системные администраторы и DevOps | Проверить новый VPS, хост после изменения конфигурации или составить список исправлений. |
+| Разработчики, которые держат сервисы на Linux | Проверить, как на хосте развёртывания настроены SSH, слушающие службы и привилегированный доступ. |
+| Инженеры по безопасности | Собрать локальные данные для базовой проверки и передать находки с рекомендациями по устранению. |
 
-NixSec runs on Linux VPSes, virtual machines, containers, and dedicated hosts. Debian and Ubuntu have the most complete package checks. Individual checks depend on the tools, privileges, and data available on the host.
+NixSec работает на Linux VPS, виртуальных машинах, в контейнерах и на выделенных серверах. Наиболее полные проверки пакетов — для Debian и Ubuntu. Отдельные проверки зависят от инструментов, прав и данных, доступных на хосте.
 
-## Quick start
+## Быстрый старт
 
-Run on the Linux host you want to audit:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/cleverg0d/NixSec/main/NixSec.sh | sudo bash
-```
-
-This runs the current script from `main` as root. Reports go to the default directory, usually `/root/.local/share/nixsec` when run with `sudo`. The terminal prints the actual paths.
-
-To inspect the script before running it or choose a report directory:
+Скачайте скрипт на Linux-хост, который нужно проверить, просмотрите его и запустите:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cleverg0d/NixSec/main/NixSec.sh -o NixSec.sh
+curl -fsSL https://raw.githubusercontent.com/ITshka/NixSec/ru/NixSec.sh -o NixSec.sh
 sudo bash NixSec.sh --out ./nixsec-report
 ```
 
-Requires **Bash 4.4+**. Install `iproute2` for socket inventory. Root access enables protected checks such as reading local password metadata and inspecting effective sudo permissions. Without root, the terminal and report show a limited-coverage warning and record skipped checks.
-
-Open the generated `.html` file in a browser. The report is self-contained and works offline.
-
-## What it checks
-
-| Area | Checks and inventory |
-| --- | --- |
-| Accounts and sudo | Empty local password fields, UID 0 accounts, privileged groups, effective sudo grants, broad passwordless rules, and account-file permissions |
-| SSH | Root login, password and keyboard-interactive settings, local key sources, and per-user policy for a sampled connection context |
-| Network and firewall | TCP and UDP listeners, bind addresses, owning processes where visible, and local firewall state |
-| Privileged files and persistence | SUID, SGID, file capabilities, and permissions on sensitive startup files |
-| Containers | Docker socket access and privileged container settings |
-| Updates and operations | Cached package updates, APT security candidates and index age, restart indicators, logging, and local certificate files |
-
-Use the findings and skipped checks together to decide what to fix and what to verify manually. A wildcard listener shows how a service binds locally. External reachability depends on firewall, routing, and provider rules. SSH policy snapshots apply to the connection context being evaluated.
-
-## Reports and coverage
-
-| Output | What you get |
-| --- | --- |
-| Terminal | Startup banner, coverage, score, and the highest-priority findings |
-| HTML | Server summary, severity chart, and expandable findings with evidence and remediation |
-| Markdown | A readable report for review or handoff |
-| JSON | Structured findings, diagnostics, and coverage for automation |
-
-**Passed checks** shows the number passed out of checks with a verdict plus skipped checks. Informational notes and diagnostics are counted separately. Use `--redact` when preparing a report to share, then review the result for sensitive operational details.
-
-### HTML report
-
-![NixSec HTML report showing the server summary, severity chart, and an expanded finding](docs/screenshots/report.png)
-
-### Terminal
-
-![NixSec terminal output showing the ASCII banner, audit summary, and priority findings](docs/screenshots/terminal.png)
-
-Both screenshots use a demonstration host and sample findings.
-
-## Usage examples
+Запуск одной командой, без предварительного просмотра:
 
 ```bash
-# Run a smaller set of checks
+curl -fsSL https://raw.githubusercontent.com/ITshka/NixSec/ru/NixSec.sh | sudo bash
+```
+
+Эта команда выполняет текущую версию скрипта из ветки `ru` от имени root. Отчёты попадают в каталог по умолчанию, обычно `/root/.local/share/nixsec` при запуске через `sudo`. Фактические пути выводятся в терминал.
+
+Требуется **Bash 4.4+**. Для инвентаризации сокетов установите `iproute2`. Права root открывают защищённые проверки: чтение метаданных локальных паролей и просмотр действующих прав sudo. Без root терминал и отчёт показывают предупреждение об ограниченном охвате и перечисляют пропущенные проверки.
+
+Откройте созданный файл `.html` в браузере. Отчёт автономен и работает без сети.
+
+## Что проверяется
+
+| Область | Проверки и инвентаризация |
+| --- | --- |
+| Учётные записи и sudo | Пустые локальные пароли, учётные записи с UID 0, привилегированные группы, действующие права sudo, широкие беспарольные правила и права на файлы учётных записей |
+| SSH | Вход root, настройки пароля и keyboard-interactive, локальные источники ключей и политика по каждому пользователю для выбранного контекста подключения |
+| Сеть и межсетевой экран | Слушающие TCP- и UDP-сокеты, адреса привязки, процессы-владельцы (где видны) и состояние локального файрвола |
+| Привилегированные файлы и автозапуск | SUID, SGID, файловые capabilities и права на чувствительные файлы автозапуска |
+| Контейнеры | Доступ к сокету Docker и настройки привилегированных контейнеров |
+| Обновления и эксплуатация | Обновления пакетов по кэшу, кандидаты на обновление безопасности APT и возраст индекса, признаки необходимости перезапуска, журналирование и локальные файлы сертификатов |
+
+Решая, что исправлять, а что проверять вручную, смотрите находки вместе с пропущенными проверками. Сокет на всех адресах (wildcard) показывает лишь то, как служба привязана локально. Доступность извне зависит от файрвола, маршрутизации и правил провайдера. Снимки политики SSH относятся к тому контексту подключения, который оценивался.
+
+## Отчёты и охват
+
+| Вывод | Что вы получаете |
+| --- | --- |
+| Терминал | Баннер, охват, балл и самые приоритетные находки |
+| HTML | Сводка по серверу, диаграмма уровней и раскрывающиеся находки с данными и способами устранения |
+| Markdown | Читаемый отчёт для проверки или передачи |
+| JSON | Структурированные находки, диагностика и охват для автоматизации |
+
+**Пройденные проверки** показывают число пройденных из числа проверок с вердиктом плюс пропущенные. Информационные заметки и диагностика считаются отдельно. Готовя отчёт к передаче, используйте `--redact`, а затем просмотрите результат на предмет чувствительных эксплуатационных сведений.
+
+### HTML-отчёт
+
+![HTML-отчёт NixSec: сводка по серверу, диаграмма уровней и раскрытая находка](docs/screenshots/report.png)
+
+### Терминал
+
+![Вывод NixSec в терминале: ASCII-баннер, сводка аудита и приоритетные находки](docs/screenshots/terminal.png)
+
+Оба снимка сделаны в оригинальной английской версии на демонстрационном хосте с примерами находок.
+
+## Примеры использования
+
+```bash
+# Сокращённый набор проверок
 sudo bash NixSec.sh --quick
 
-# Focus on access and listeners
+# Только доступ и слушающие службы
 sudo bash NixSec.sh --section ssh,users,ports --out ./nixsec-report
 
-# Evaluate SSH policy for a particular source, destination, and port
+# Оценить политику SSH для конкретных источника, назначения и порта
 sudo bash NixSec.sh --ssh-from 192.0.2.10 --ssh-local 192.0.2.20 --ssh-port 22
 
-# Audit over SSH and save reports locally
+# Аудит по SSH с сохранением отчётов локально
 bash NixSec.sh --remote audit@example.org --redact --out ./nixsec-report
 ```
 
-Run `bash NixSec.sh --help` for all options. Exit codes: `0` no HIGH or CRITICAL finding, `1` HIGH, `2` CRITICAL, `3` usage or setup error. Check coverage alongside the exit code when using the script in automation.
+Все параметры: `bash NixSec.sh --help`. Коды выхода: `0` — нет находок HIGH и CRITICAL, `1` — есть HIGH, `2` — есть CRITICAL, `3` — ошибка параметров или запуска. При использовании в автоматизации проверяйте охват вместе с кодом выхода.
 
-## Optional CVE checks
+## Необязательные проверки CVE
 
-Supply trusted vendor data locally on the audited host:
+Передайте доверенные данные вендора локально на проверяемом хосте:
 
 ```bash
 sudo bash NixSec.sh --cve-data ./debian-security-tracker.json
 ```
 
-Use Debian Security Tracker JSON on Debian or uncompressed Ubuntu OVAL XML for the matching Ubuntu release. This mode requires Python 3 and, for Ubuntu, OpenSCAP. Results depend on the supplied advisory data and the installed package inventory.
+Для Debian используйте JSON из Debian Security Tracker, для Ubuntu — распакованный OVAL XML соответствующего релиза. Режиму нужен Python 3, а для Ubuntu ещё и OpenSCAP. Результат зависит от переданных данных бюллетеней и списка установленных пакетов.
 
-## License
+## Отличия от оригинала
 
-[MIT](LICENSE).
+- Весь пользовательский текст переведён на русский.
+- На старте включается UTF-8-локаль (`C.UTF-8` или `en_US.UTF-8`, если есть), чтобы кириллица обрезалась по символам, а не по байтам.
+- Итоговый вердикт использует русские формы множественного числа.
+- Набор проверок, их логика и формат JSON не менялись.
+
+## Лицензия
+
+[MIT](LICENSE). Оригинальная строка об авторских правах сохранена в `LICENSE`; строка об авторстве перевода добавлена отдельно.
